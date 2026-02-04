@@ -671,7 +671,10 @@ export default function DashboardPage() {
                     cx="50%"
                     cy="50%"
                     labelLine={false}
-                    label={({ name, percent }) => `${name}: ${(percent * 100).toFixed(1)}%`}
+                    label={(props) => {
+                      const percent = props.percent ?? 0;
+                      return `${props.name}: ${(percent * 100).toFixed(1)}%`;
+                    }}
                     outerRadius={120}
                     fill="#8884d8"
                     dataKey="value"
@@ -701,10 +704,10 @@ export default function DashboardPage() {
                       borderRadius: '8px',
                       color: '#f3f4f6'
                     }}
-                    formatter={(value: number) => [
-                      formatCurrency(value, 'TRY'),
+                    formatter={(value) => [
+                      formatCurrency(Number(value), 'TRY'),
                       t('dashboard.value')
-                    ]}
+                    ]}                    
                   />
                   <Legend 
                     wrapperStyle={{ color: '#9ca3af' }}
@@ -772,10 +775,14 @@ export default function DashboardPage() {
                       fontWeight: '700',
                       marginBottom: '4px'
                     }}
-                    formatter={(value: number) => [
-                      `${value >= 0 ? '+' : ''}${value.toFixed(2)}%`,
-                      t('common.return')
-                    ]}
+                    formatter={(value) => {
+                      const num = Number(value ?? 0);
+                      return [
+                        `${num >= 0 ? '+' : ''}${num.toFixed(2)}%`,
+                        t('common.return'),
+                      ];
+                    }}
+                    
                     labelFormatter={(label, payload) => {
                       if (payload && payload[0] && payload[0].payload && payload[0].payload.type) {
                         return t(`assetType.${payload[0].payload.type}`);
