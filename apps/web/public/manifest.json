@@ -1,0 +1,17 @@
+{
+  "name": "Asset Tracker - Personal Portfolio Management",
+  "short_name": "Asset Tracker",
+  "description": "Track and manage your personal assets including currencies, cash, gold, silver, and stocks",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#ffffff",
+  "theme_color": "#3b82f6",
+  "icons": [
+    {
+      "src": "/favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

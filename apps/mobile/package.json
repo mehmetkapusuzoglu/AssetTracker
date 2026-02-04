@@ -1,0 +1,33 @@
+{
+  "name": "@asset-tracker/mobile",
+  "version": "1.0.0",
+  "private": true,
+  "main": "expo-router/entry",
+  "scripts": {
+    "dev": "expo start",
+    "android": "expo start --android",
+    "ios": "expo start --ios",
+    "web": "expo start --web",
+    "build": "expo export",
+    "lint": "eslint .",
+    "type-check": "tsc --noEmit",
+    "test": "jest"
+  },
+  "dependencies": {
+    "@asset-tracker/shared": "workspace:*",
+    "@asset-tracker/api-client": "workspace:*",
+    "@asset-tracker/ui-components": "workspace:*",
+    "@asset-tracker/design-system": "workspace:*",
+    "@tanstack/react-query": "^5.17.0",
+    "expo": "~50.0.0",
+    "expo-router": "~3.4.0",
+    "react": "18.2.0",
+    "react-native": "0.73.0"
+  },
+  "devDependencies": {
+    "@babel/core": "^7.20.0",
+    "@types/react": "~18.2.14",
+    "typescript": "^5.3.3",
+    "eslint": "^8.56.0"
+  }
+}
