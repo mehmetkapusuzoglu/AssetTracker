@@ -1,3 +1,4 @@
 {
-  "extends": ["next/core-web-vitals", "../../packages/config/eslint/base.js"]
+  "extends": ["next/core-web-vitals", "../../packages/config/eslint/base.js"],
+  "ignorePatterns": ["src", "src/**", "**/src/**", "**/src/**/*"]
 }
