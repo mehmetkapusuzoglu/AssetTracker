@@ -10,7 +10,11 @@ export function ToastContainer() {
   const { t } = useI18n();
 
   useEffect(() => {
-    return subscribe(setToasts);
+    const unsubscribe = subscribe(setToasts);
+  
+    return () => {
+      unsubscribe();
+    };
   }, [subscribe]);
 
   if (toasts.length === 0) {
