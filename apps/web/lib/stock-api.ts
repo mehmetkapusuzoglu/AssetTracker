@@ -4,7 +4,26 @@
 
 const BIST_API_BASE_URL = 'https://assetapi.onrender.com';
 const BIST_API_KEY = process.env.NEXT_PUBLIC_BIST_API_KEY || '550e8400-e29b-41d4-a716-446655440000';
-const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001';
+
+// API URL configuration
+// Strategy: Always use Next.js API routes (same origin) unless explicitly set
+const getApiBaseUrl = (): string => {
+  // If explicitly set via env, use it
+  if (process.env.NEXT_PUBLIC_API_URL) {
+    return process.env.NEXT_PUBLIC_API_URL;
+  }
+  
+  // Always prefer same-origin (Next.js API routes) in browser
+  // This works in both development and production
+  if (typeof window !== 'undefined') {
+    return ''; // Empty string = same origin (relative URLs)
+  }
+  
+  // Server-side: use same origin
+  return '';
+};
+
+const API_BASE_URL = getApiBaseUrl();
 
 export interface StockSymbol {
   symbol: string;

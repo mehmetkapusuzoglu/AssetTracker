@@ -131,7 +131,14 @@ export async function GET(request: NextRequest) {
         );
       }
 
-      const item = response.data.find((item) => item.Kod === symbol.toUpperCase());
+      // Handle "GOLD" as a special case - use "HH" (Has Altın) as default
+      let searchSymbol = symbol.toUpperCase();
+      if (type.toUpperCase() === 'GOLD' && searchSymbol === 'GOLD') {
+        searchSymbol = 'HH'; // Default to Has Altın (24 ayar)
+        console.log(`ℹ️ "GOLD" symbol mapped to "HH" (Has Altın)`);
+      }
+
+      const item = response.data.find((item) => item.Kod === searchSymbol);
       if (!item) {
         return NextResponse.json(
           {

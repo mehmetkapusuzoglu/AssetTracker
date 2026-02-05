@@ -115,7 +115,14 @@ export async function POST(request: NextRequest) {
             continue;
           }
 
-          const item = response.data.find((item) => item.Kod === asset.symbol.toUpperCase());
+          // Handle "GOLD" as a special case - use "HH" (Has Altın) as default
+          let searchSymbol = asset.symbol.toUpperCase();
+          if (asset.type.toUpperCase() === 'GOLD' && searchSymbol === 'GOLD') {
+            searchSymbol = 'HH'; // Default to Has Altın (24 ayar)
+            console.log(`ℹ️ "GOLD" symbol mapped to "HH" (Has Altın) for bulk update`);
+          }
+
+          const item = response.data.find((item) => item.Kod === searchSymbol);
           if (!item) {
             console.warn(`No price found for ${asset.type}:${asset.symbol}`);
             continue;

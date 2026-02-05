@@ -3,29 +3,21 @@
  */
 
 // API URL configuration
-// In production (Vercel), if NEXT_PUBLIC_API_URL is not set, use same origin (Next.js API routes)
-// In development, use localhost:3001 if available, otherwise same origin
+// Strategy: Always use Next.js API routes (same origin) unless explicitly set
+// This works in both development and production
 const getApiBaseUrl = (): string => {
-  // If explicitly set, use it
+  // If explicitly set via env, use it
   if (process.env.NEXT_PUBLIC_API_URL) {
     return process.env.NEXT_PUBLIC_API_URL;
   }
   
-  // In browser, check if we're on localhost
+  // Always prefer same-origin (Next.js API routes) in browser
+  // This works in both development and production
   if (typeof window !== 'undefined') {
-    if (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1') {
-      return 'http://localhost:3001';
-    }
-    // In production (Vercel), use same origin (empty string means relative URLs)
-    return '';
+    return ''; // Empty string = same origin (relative URLs)
   }
   
-  // Server-side: use localhost in development, empty in production
-  if (process.env.NODE_ENV === 'development') {
-    return 'http://localhost:3001';
-  }
-  
-  // Production server-side: use same origin
+  // Server-side: use same origin
   return '';
 };
 

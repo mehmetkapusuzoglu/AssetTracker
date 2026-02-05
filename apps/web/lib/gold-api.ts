@@ -1,17 +1,18 @@
-// API URL configuration - same logic as price-api.ts
+// API URL configuration
+// Strategy: Try Next.js API routes first (same origin), fallback to localhost:3001 only if explicitly set
 const getApiBaseUrl = (): string => {
+  // If explicitly set via env, use it
   if (process.env.NEXT_PUBLIC_API_URL) {
     return process.env.NEXT_PUBLIC_API_URL;
   }
+  
+  // Always prefer same-origin (Next.js API routes) in browser
+  // This works in both development and production
   if (typeof window !== 'undefined') {
-    if (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1') {
-      return 'http://localhost:3001';
-    }
-    return '';
+    return ''; // Empty string = same origin (relative URLs)
   }
-  if (process.env.NODE_ENV === 'development') {
-    return 'http://localhost:3001';
-  }
+  
+  // Server-side: use same origin
   return '';
 };
 
