@@ -2,7 +2,24 @@
  * Exchange Rate API client
  */
 
-const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001';
+// API URL configuration - same logic as price-api.ts
+const getApiBaseUrl = (): string => {
+  if (process.env.NEXT_PUBLIC_API_URL) {
+    return process.env.NEXT_PUBLIC_API_URL;
+  }
+  if (typeof window !== 'undefined') {
+    if (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1') {
+      return 'http://localhost:3001';
+    }
+    return '';
+  }
+  if (process.env.NODE_ENV === 'development') {
+    return 'http://localhost:3001';
+  }
+  return '';
+};
+
+const API_BASE_URL = getApiBaseUrl();
 
 export interface ExchangeRateResponse {
   from: string;
@@ -16,9 +33,11 @@ export async function getExchangeRate(
   to: string
 ): Promise<number | null> {
   try {
-    const response = await fetch(
-      `${API_BASE_URL}/api/v1/exchange-rates?from=${from}&to=${to}`
-    );
+    const url = API_BASE_URL 
+      ? `${API_BASE_URL}/api/v1/exchange-rates?from=${from}&to=${to}`
+      : `/api/v1/exchange-rates?from=${from}&to=${to}`;
+    
+    const response = await fetch(url);
 
     if (!response.ok) {
       console.error(`Failed to fetch exchange rate ${from}->${to}:`, response.statusText);
@@ -39,9 +58,11 @@ export async function getAllExchangeRates(
   const rates = new Map<string, number>();
 
   try {
-    const response = await fetch(
-      `${API_BASE_URL}/api/v1/exchange-rates/all?base=${baseCurrency}`
-    );
+    const url = API_BASE_URL 
+      ? `${API_BASE_URL}/api/v1/exchange-rates/all?base=${baseCurrency}`
+      : `/api/v1/exchange-rates/all?base=${baseCurrency}`;
+    
+    const response = await fetch(url);
 
     if (!response.ok) {
       console.error('Failed to fetch exchange rates:', response.statusText);
