@@ -55,5 +55,4 @@ ENV/
 *.jar
 *.war
 target/
-
-Add-Content -Path ".gitignore" -Value "`n.gradle/"
+.gradle/
