@@ -92,16 +92,17 @@ export async function sendNotification(options: NotificationOptions): Promise<vo
       ...options,
     };
 
-    new Notification(options.title, {
+    const browserNotificationOptions: Omit<NotificationOptions, 'title'> = {
       body: options.body,
       icon: notificationOptions.icon,
       badge: notificationOptions.badge,
       tag: notificationOptions.tag,
       requireInteraction: notificationOptions.requireInteraction,
       data: notificationOptions.data,
-      silent: notificationOptions.silent,
-      vibrate: notificationOptions.vibrate,
-    });
+      ...(notificationOptions.silent !== undefined && { silent: notificationOptions.silent }),
+    };
+
+    new Notification(options.title, browserNotificationOptions);
   }
 }
 
@@ -127,16 +128,27 @@ export async function sendPushNotification(options: NotificationOptions): Promis
   }
 
   // Send push notification via service worker
-  await registration.showNotification(options.title, {
+  const notificationOptions: {
+    body: string;
+    icon?: string;
+    badge?: string;
+    tag?: string;
+    requireInteraction?: boolean;
+    data?: any;
+    silent?: boolean;
+    vibrate?: number[];
+  } = {
     body: options.body,
     icon: options.icon || '/icon-192x192.png',
     badge: options.badge || '/icon-192x192.png',
     tag: options.tag || 'default',
     requireInteraction: options.requireInteraction || false,
     data: options.data || {},
-    silent: options.silent,
-    vibrate: options.vibrate,
-  });
+    ...(options.silent !== undefined && { silent: options.silent }),
+    ...(options.vibrate && { vibrate: options.vibrate }),
+  };
+
+  await registration.showNotification(options.title, notificationOptions);
 }
 
 /**
