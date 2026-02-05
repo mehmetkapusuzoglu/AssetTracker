@@ -1045,9 +1045,14 @@ export default function PortfolioPage() {
       if (totalUpdated === 0 && assetsNeedingPriceUpdate.length === 0 && fundAssets.length === 0 && silverAssets.length === 0 && cryptoAssets.length === 0) {
         // Only CASH assets, no update needed
       } else if (totalUpdated === 0) {
-        setPriceUpdateError('No prices were updated. API may not be running or assets may not be supported.');
-        console.warn('No prices updated from API');
+        // Check if there are assets that need price updates
+        const hasAssetsNeedingUpdate = assetsNeedingPriceUpdate.length > 0 || fundAssets.length > 0 || silverAssets.length > 0 || cryptoAssets.length > 0;
+        if (hasAssetsNeedingUpdate) {
+          setPriceUpdateError('No prices were updated. API may not be running or assets may not be supported.');
+          console.warn('No prices updated from API');
+        }
       } else {
+        setPriceUpdateError(null); // Clear error on success
         console.log(`✅ Total updated: ${totalUpdated} assets (${updatedCount} regular including stocks, ${fundUpdatedCount} funds, ${silverUpdatedCount} silver, ${cryptoUpdatedCount} crypto)`);
       }
     } catch (error: any) {
@@ -2192,11 +2197,15 @@ export default function PortfolioPage() {
               ⚠️ {priceUpdateError}
             </p>
             <p className="text-xs text-yellow-600 dark:text-yellow-400 mt-1">
-              Make sure the API server is running on http://localhost:3001
+              {typeof window !== 'undefined' && window.location.hostname === 'localhost'
+                ? 'Make sure the API server is running on http://localhost:3001'
+                : 'API server is not configured. Please set NEXT_PUBLIC_API_URL environment variable.'}
             </p>
-            <p className="text-xs text-yellow-600 dark:text-yellow-400 mt-1">
-              Test: <a href="http://localhost:3001/health" target="_blank" className="underline">http://localhost:3001/health</a>
-            </p>
+            {typeof window !== 'undefined' && window.location.hostname === 'localhost' && (
+              <p className="text-xs text-yellow-600 dark:text-yellow-400 mt-1">
+                Test: <a href="http://localhost:3001/health" target="_blank" className="underline">http://localhost:3001/health</a>
+              </p>
+            )}
           </div>
         )}
 

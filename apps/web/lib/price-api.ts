@@ -2,7 +2,34 @@
  * Price API client for fetching real-time prices
  */
 
-const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001';
+// API URL configuration
+// In production (Vercel), if NEXT_PUBLIC_API_URL is not set, use same origin (Next.js API routes)
+// In development, use localhost:3001 if available, otherwise same origin
+const getApiBaseUrl = (): string => {
+  // If explicitly set, use it
+  if (process.env.NEXT_PUBLIC_API_URL) {
+    return process.env.NEXT_PUBLIC_API_URL;
+  }
+  
+  // In browser, check if we're on localhost
+  if (typeof window !== 'undefined') {
+    if (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1') {
+      return 'http://localhost:3001';
+    }
+    // In production (Vercel), use same origin (empty string means relative URLs)
+    return '';
+  }
+  
+  // Server-side: use localhost in development, empty in production
+  if (process.env.NODE_ENV === 'development') {
+    return 'http://localhost:3001';
+  }
+  
+  // Production server-side: use same origin
+  return '';
+};
+
+const API_BASE_URL = getApiBaseUrl();
 
 export interface PriceResponse {
   type: string;
@@ -18,10 +45,13 @@ export async function fetchCurrentPrice(
   type: string,
   symbol: string
 ): Promise<number | null> {
+  // If API_BASE_URL is empty, use relative URL (same origin - Next.js API routes)
+  const url = API_BASE_URL
+    ? `${API_BASE_URL}/api/v1/prices/current?type=${type}&symbol=${symbol}`
+    : `/api/v1/prices/current?type=${type}&symbol=${symbol}`;
+
   try {
-    const response = await fetch(
-      `${API_BASE_URL}/api/v1/prices/current?type=${type}&symbol=${symbol}`
-    );
+    const response = await fetch(url);
 
     if (!response.ok) {
       console.error(`Failed to fetch price for ${symbol}:`, response.statusText);
@@ -46,7 +76,10 @@ export async function fetchMultiplePrices(
 ): Promise<Map<string, PriceWithCurrency>> {
   const prices = new Map<string, PriceWithCurrency>();
 
-  const url = `${API_BASE_URL}/api/v1/prices/bulk`;
+  // If API_BASE_URL is empty, use relative URL (same origin - Next.js API routes)
+  const url = API_BASE_URL 
+    ? `${API_BASE_URL}/api/v1/prices/bulk`
+    : '/api/v1/prices/bulk';
   const requestBody = {
     assets: assets.map(a => ({ 
       type: a.type.toUpperCase(), 
@@ -58,12 +91,30 @@ export async function fetchMultiplePrices(
   console.log('📦 Request body:', JSON.stringify(requestBody, null, 2));
 
   try {
+    // First check if API is reachable (only in development with external API)
+    if (API_BASE_URL && API_BASE_URL.includes('localhost')) {
+      try {
+        const healthCheckUrl = `${API_BASE_URL}/health`;
+        const healthCheck = await fetch(healthCheckUrl, {
+          method: 'GET',
+          signal: AbortSignal.timeout(5000), // 5 second timeout
+        });
+        if (!healthCheck.ok) {
+          console.warn('⚠️ API health check failed:', healthCheck.status);
+        }
+      } catch (healthError) {
+        console.error('❌ API health check failed - API may not be running:', healthError);
+        // Continue anyway, might be CORS or network issue
+      }
+    }
+
     const response = await fetch(url, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
       },
       body: JSON.stringify(requestBody),
+      signal: AbortSignal.timeout(10000), // 10 second timeout
     });
 
     console.log('📡 Response status:', response.status, response.statusText);
@@ -106,4 +157,23 @@ export async function fetchMultiplePrices(
   }
 
   return prices;
+}
+
+/**
+ * Check if API server is reachable
+ */
+export async function fetchHealthCheck(): Promise<boolean> {
+  try {
+    const healthUrl = API_BASE_URL 
+      ? `${API_BASE_URL}/health`
+      : '/api/health';
+    
+    const response = await fetch(healthUrl, { 
+      signal: AbortSignal.timeout(5000) 
+    });
+    return response.ok;
+  } catch (error) {
+    console.error('❌ API Health Check failed:', error);
+    return false;
+  }
 }

@@ -1,4 +1,21 @@
-const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001';
+// API URL configuration - same logic as price-api.ts
+const getApiBaseUrl = (): string => {
+  if (process.env.NEXT_PUBLIC_API_URL) {
+    return process.env.NEXT_PUBLIC_API_URL;
+  }
+  if (typeof window !== 'undefined') {
+    if (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1') {
+      return 'http://localhost:3001';
+    }
+    return '';
+  }
+  if (process.env.NODE_ENV === 'development') {
+    return 'http://localhost:3001';
+  }
+  return '';
+};
+
+const API_BASE_URL = getApiBaseUrl();
 
 export interface GoldType {
   kod: string;
@@ -15,7 +32,9 @@ export interface GoldType {
  */
 export async function getGoldTypes(): Promise<GoldType[]> {
   try {
-    const url = `${API_BASE_URL}/api/v1/gold/types`;
+    const url = API_BASE_URL 
+      ? `${API_BASE_URL}/api/v1/gold/types`
+      : '/api/v1/gold/types';
     console.log('🔍 Fetching gold types:', url);
 
     const response = await fetch(url, {
@@ -58,7 +77,9 @@ export async function getGoldDetails(kod: string): Promise<GoldType | null> {
   }
 
   try {
-    const url = `${API_BASE_URL}/api/v1/gold/details?kod=${encodeURIComponent(kod)}`;
+    const url = API_BASE_URL 
+      ? `${API_BASE_URL}/api/v1/gold/details?kod=${encodeURIComponent(kod)}`
+      : `/api/v1/gold/details?kod=${encodeURIComponent(kod)}`;
     console.log('🔍 Fetching gold details:', url);
 
     const response = await fetch(url, {
