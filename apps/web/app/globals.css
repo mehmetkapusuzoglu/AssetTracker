@@ -3,15 +3,18 @@
 @tailwind utilities;
 
 :root {
-  --foreground-rgb: 17, 24, 39;
-  --background-start-rgb: 249, 250, 251;
+  --foreground-rgb: 15, 23, 42;
+  --background-start-rgb: 248, 250, 252;
   --background-end-rgb: 255, 255, 255;
+  --ocean-500: #0ea5e9;
+  --ocean-700: #0369a1;
+  --gold-500: #f59e0b;
 }
 
 .dark {
-  --foreground-rgb: 255, 255, 255;
-  --background-start-rgb: 17, 24, 39;
-  --background-end-rgb: 31, 41, 55;
+  --foreground-rgb: 248, 250, 252;
+  --background-start-rgb: 2, 6, 23;
+  --background-end-rgb: 15, 23, 42;
 }
 
 body {
@@ -25,12 +28,47 @@ body {
   transition: background-color 0.3s ease, color 0.3s ease;
 }
 
-/* Dark mode specific styles */
 .dark body {
   background: rgb(var(--background-start-rgb));
 }
 
-/* Ensure text is readable in both themes */
+@keyframes pulse-soft {
+  0%, 100% { opacity: 0.85; }
+  50% { opacity: 1; }
+}
+
+@keyframes fade-in {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes slide-up {
+  from { opacity: 0; transform: translateY(12px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes bar-fill {
+  from { transform: scaleX(0); }
+  to { transform: scaleX(1); }
+}
+
+.animate-pulse-soft {
+  animation: pulse-soft 2.8s ease-in-out infinite;
+}
+
+.animate-fade-in {
+  animation: fade-in 0.45s ease-out both;
+}
+
+.animate-slide-up {
+  animation: slide-up 0.4s ease-out both;
+}
+
+.animate-bar-fill {
+  transform-origin: left;
+  animation: bar-fill 0.9s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
 .dark .text-gray-900 {
   @apply text-gray-100;
 }
@@ -51,7 +89,6 @@ body {
   @apply text-gray-400;
 }
 
-/* Form labels and inputs */
 .dark label {
   @apply text-gray-200;
 }
@@ -66,41 +103,31 @@ body {
   @apply border-blue-500 ring-blue-500;
 }
 
-/* Ensure select dropdowns stay within modal bounds */
-/* Note: HTML select native dropdown cannot be controlled by CSS overflow,
-   but we can ensure the select element itself is positioned correctly */
-
-/* Fix for select dropdowns in modals - ensure they appear above modal content */
 select {
   position: relative;
 }
 
-/* Ensure select dropdown appears above modal content when focused */
 select:focus {
   position: relative;
   z-index: 1001;
 }
 
-/* Modal content should allow select dropdowns to overflow if needed */
 .modal-content {
   position: relative;
   overflow-y: auto;
   overflow-x: visible;
 }
 
-/* Limit select element height when size attribute is used */
 select[size] {
   max-height: 200px;
   overflow-y: auto;
   padding: 0.5rem;
 }
 
-/* Ensure select options are visible */
 select[size] option {
   padding: 0.5rem;
 }
 
-/* Financial chart loading animation */
 @keyframes pulse {
   0%, 100% {
     opacity: 1;
@@ -112,7 +139,6 @@ select[size] option {
   }
 }
 
-/* Currency icons dance animation */
 @keyframes dance {
   0%, 100% {
     transform: translateY(0) rotate(0deg) scale(1);

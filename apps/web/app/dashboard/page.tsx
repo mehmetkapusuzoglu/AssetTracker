@@ -1,29 +1,26 @@
-'use client';
+﻿'use client';
 
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useMemo } from 'react';
 import { useI18n } from '@/lib/i18n';
 import { useCurrency } from '@/lib/currency';
 import { Navigation } from '@/components/Navigation';
 import { getAllExchangeRates, getExchangeRate } from '@/lib/exchange-rates';
-import { AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer, BarChart, Bar, Cell, Rectangle, PieChart, Pie, Cell as PieCell } from 'recharts';
-
-interface Asset {
-  id: string;
-  type: string;
-  symbol: string;
-  name: string;
-  quantity: number;
-  purchasePrice: number;
-  purchaseCurrency: string;
-  purchaseDate: string;
-  currentPrice: number;
-  currentCurrency: string;
-  currentValue: number;
-  currentValueInTRY: number;
-  gain: number;
-  gainPercent: number;
-  gainInTRY: number;
-}
+import { PortfolioHero } from './components/PortfolioHero';
+import { StatStrip } from './components/StatStrip';
+import { OverviewCharts } from './components/OverviewCharts';
+import { ComparisonHub } from './components/ComparisonHub';
+import {
+  Asset,
+  AssetCalc,
+  WhatIfScenario,
+  RankedAsset,
+  TypeDuel,
+  CostVsCurrentRow,
+  ConcentrationInfo,
+  AgeBucket,
+  DUEL_PAIRS,
+  ComparableAsset,
+} from './types';
 
 export default function DashboardPage() {
   const { t, language } = useI18n();
@@ -44,6 +41,15 @@ export default function DashboardPage() {
   const [returnChartData, setReturnChartData] = useState<Array<{ name: string; type: string; return: number }>>([]);
   const [loading, setLoading] = useState(true);
   const [exchangeRates, setExchangeRates] = useState<Map<string, number>>(new Map());
+  const [whatIfScenarios, setWhatIfScenarios] = useState<WhatIfScenario[]>([]);
+  const [topWinners, setTopWinners] = useState<RankedAsset[]>([]);
+  const [topLosers, setTopLosers] = useState<RankedAsset[]>([]);
+  const [typeDuels, setTypeDuels] = useState<TypeDuel[]>([]);
+  const [costVsCurrent, setCostVsCurrent] = useState<CostVsCurrentRow[]>([]);
+  const [concentration, setConcentration] = useState<ConcentrationInfo | null>(null);
+  const [newThisMonth, setNewThisMonth] = useState<AgeBucket | null>(null);
+  const [olderHoldings, setOlderHoldings] = useState<AgeBucket | null>(null);
+  const [comparableAssets, setComparableAssets] = useState<ComparableAsset[]>([]);
 
   // Load assets from localStorage
   const loadAssetsFromStorage = (): Asset[] => {
@@ -319,6 +325,206 @@ export default function DashboardPage() {
     }
   };
 
+  // Build all comparison widgets from pre-calculated asset values
+  const computeComparisons = useCallback((calcs: AssetCalc[]) => {
+    if (calcs.length === 0) {
+      setWhatIfScenarios([]);
+      setTopWinners([]);
+      setTopLosers([]);
+      setTypeDuels([]);
+      setCostVsCurrent([]);
+      setConcentration(null);
+      setNewThisMonth(null);
+      setOlderHoldings(null);
+      setComparableAssets([]);
+      return;
+    }
+
+    const totalCurrent = calcs.reduce((s, c) => s + c.currentValueTRY, 0);
+    const totalPurchase = calcs.reduce((s, c) => s + c.purchaseValueTRY, 0);
+
+    setComparableAssets(
+      calcs.map(({ asset, currentValueTRY, purchaseValueTRY }) => {
+        const gainInTRY = currentValueTRY - purchaseValueTRY;
+        const gainPercent = purchaseValueTRY > 0 ? (gainInTRY / purchaseValueTRY) * 100 : (asset.gainPercent || 0);
+        return {
+          id: asset.id,
+          symbol: asset.symbol,
+          name: asset.name,
+          type: asset.type,
+          quantity: asset.quantity,
+          purchasePrice: asset.purchasePrice,
+          currentPrice: asset.currentPrice,
+          purchaseDate: asset.purchaseDate,
+          purchaseValueTRY,
+          currentValueTRY,
+          gainInTRY,
+          gainPercent,
+          portfolioWeightPercent: totalCurrent > 0 ? (currentValueTRY / totalCurrent) * 100 : 0,
+        };
+      }).sort((a, b) => a.symbol.localeCompare(b.symbol))
+    );
+
+    // Per-type aggregates
+    const byType: Record<string, { purchase: number; current: number; gain: number }> = {};
+    calcs.forEach(({ asset, currentValueTRY, purchaseValueTRY }) => {
+      const type = asset.type.toLowerCase();
+      if (!byType[type]) byType[type] = { purchase: 0, current: 0, gain: 0 };
+      byType[type].purchase += purchaseValueTRY;
+      byType[type].current += currentValueTRY;
+      byType[type].gain += currentValueTRY - purchaseValueTRY;
+    });
+
+    const typeReturn = (type: string) => {
+      const row = byType[type];
+      if (!row || row.purchase <= 0) return 0;
+      return (row.gain / row.purchase) * 100;
+    };
+
+    // 1) What-if: entire purchase invested at each type's return
+    const scenarios: WhatIfScenario[] = Object.keys(byType).map((type) => {
+      const ret = typeReturn(type);
+      const hypotheticalValue = totalPurchase * (1 + ret / 100);
+      return {
+        type,
+        hypotheticalValue,
+        actualValue: totalCurrent,
+        difference: hypotheticalValue - totalCurrent,
+        returnPercent: ret,
+      };
+    }).sort((a, b) => b.hypotheticalValue - a.hypotheticalValue);
+    setWhatIfScenarios(scenarios);
+
+    // 2) Winners / losers by gainPercent
+    const ranked: RankedAsset[] = calcs.map(({ asset, currentValueTRY, purchaseValueTRY }) => {
+      const gainInTRY = currentValueTRY - purchaseValueTRY;
+      const gainPercent = purchaseValueTRY > 0 ? (gainInTRY / purchaseValueTRY) * 100 : (asset.gainPercent || 0);
+      return {
+        id: asset.id,
+        symbol: asset.symbol,
+        name: asset.name,
+        type: asset.type,
+        gainPercent,
+        gainInTRY,
+      };
+    }).sort((a, b) => b.gainPercent - a.gainPercent);
+
+    setTopWinners(ranked.filter((a) => a.gainPercent > 0).slice(0, 3));
+    setTopLosers([...ranked].filter((a) => a.gainPercent < 0).sort((a, b) => a.gainPercent - b.gainPercent).slice(0, 3));
+
+    // 3) Type duels
+    const available = new Set(Object.keys(byType));
+    const duels: TypeDuel[] = [];
+    DUEL_PAIRS.forEach(([left, right]) => {
+      if (!available.has(left) || !available.has(right)) return;
+      const leftReturn = typeReturn(left);
+      const rightReturn = typeReturn(right);
+      const winner =
+        Math.abs(leftReturn - rightReturn) < 0.01
+          ? 'tie'
+          : leftReturn > rightReturn
+            ? 'left'
+            : 'right';
+      duels.push({ leftType: left, rightType: right, leftReturn, rightReturn, winner });
+    });
+    // Fill remaining pairwise if few preset duels matched
+    if (duels.length === 0) {
+      const types = Object.keys(byType);
+      for (let i = 0; i < types.length; i++) {
+        for (let j = i + 1; j < types.length; j++) {
+          const leftReturn = typeReturn(types[i]);
+          const rightReturn = typeReturn(types[j]);
+          const winner =
+            Math.abs(leftReturn - rightReturn) < 0.01
+              ? 'tie'
+              : leftReturn > rightReturn
+                ? 'left'
+                : 'right';
+          duels.push({
+            leftType: types[i],
+            rightType: types[j],
+            leftReturn,
+            rightReturn,
+            winner,
+          });
+          if (duels.length >= 3) break;
+        }
+        if (duels.length >= 3) break;
+      }
+    }
+    setTypeDuels(duels.slice(0, 4));
+
+    // 4) Cost vs current
+    setCostVsCurrent(
+      Object.keys(byType).map((type) => ({
+        type,
+        purchase: byType[type].purchase,
+        current: byType[type].current,
+        gain: byType[type].gain,
+      })).sort((a, b) => b.current - a.current)
+    );
+
+    // 5) Concentration
+    const assetShares = calcs
+      .map(({ asset, currentValueTRY }) => ({
+        symbol: asset.symbol,
+        name: asset.name,
+        type: asset.type,
+        value: currentValueTRY,
+        percent: totalCurrent > 0 ? (currentValueTRY / totalCurrent) * 100 : 0,
+      }))
+      .sort((a, b) => b.percent - a.percent);
+
+    const typeShares = Object.keys(byType)
+      .map((type) => ({
+        type,
+        value: byType[type].current,
+        percent: totalCurrent > 0 ? (byType[type].current / totalCurrent) * 100 : 0,
+      }))
+      .sort((a, b) => b.percent - a.percent);
+
+    const maxAssetPct = assetShares[0]?.percent ?? 0;
+    const maxTypePct = typeShares[0]?.percent ?? 0;
+    const maxPct = Math.max(maxAssetPct, maxTypePct);
+    setConcentration({
+      largestAsset: assetShares[0] || null,
+      largestType: typeShares[0] || null,
+      level: maxPct >= 40 ? 'high' : maxPct >= 25 ? 'moderate' : 'balanced',
+    });
+
+    // 6) New this month vs older
+    const now = new Date();
+    const monthStart = new Date(now.getFullYear(), now.getMonth(), 1);
+    monthStart.setHours(0, 0, 0, 0);
+
+    const bucket = (items: AssetCalc[]): AgeBucket => {
+      const purchase = items.reduce((s, c) => s + c.purchaseValueTRY, 0);
+      const current = items.reduce((s, c) => s + c.currentValueTRY, 0);
+      return {
+        count: items.length,
+        purchase,
+        current,
+        returnPercent: purchase > 0 ? ((current - purchase) / purchase) * 100 : 0,
+      };
+    };
+
+    const fresh = calcs.filter(({ asset }) => {
+      if (!asset.purchaseDate) return false;
+      const d = new Date(asset.purchaseDate);
+      d.setHours(0, 0, 0, 0);
+      return d >= monthStart;
+    });
+    const older = calcs.filter(({ asset }) => {
+      if (!asset.purchaseDate) return true;
+      const d = new Date(asset.purchaseDate);
+      d.setHours(0, 0, 0, 0);
+      return d < monthStart;
+    });
+
+    setNewThisMonth(fresh.length > 0 ? bucket(fresh) : { count: 0, purchase: 0, current: 0, returnPercent: 0 });
+    setOlderHoldings(older.length > 0 ? bucket(older) : { count: 0, purchase: 0, current: 0, returnPercent: 0 });
+  }, []);
+
   // Calculate asset breakdown
   const calculateAssetBreakdown = useCallback((assets: Asset[]) => {
     const breakdown: Record<string, { value: number; percent: number; totalPurchase: number; totalGain: number }> = {};
@@ -462,6 +668,7 @@ export default function DashboardPage() {
       
       // Calculate asset breakdown
       calculateAssetBreakdown(assets);
+      computeComparisons(assetCalculations);
     } else {
       // No assets, set defaults
       setTotalValue(0);
@@ -475,10 +682,11 @@ export default function DashboardPage() {
       setMonthlyChangePercent(0);
       setYearlyChange(0);
       setYearlyChangePercent(0);
+      computeComparisons([]);
     }
     
     setLoading(false);
-  }, [convertToTRY, calculateAssetBreakdown]);
+  }, [convertToTRY, calculateAssetBreakdown, computeComparisons]);
 
   // Load data on mount
   useEffect(() => {
@@ -526,331 +734,161 @@ export default function DashboardPage() {
 
   const totalGain = totalValue - totalPurchaseValue;
   const isPositive = totalGain >= 0;
+  const hasAssets = Object.keys(assetBreakdown).length > 0 || totalValue > 0;
 
+  const sparkline = useMemo(() => {
+    const points = [
+      { name: 'Y', value: totalPurchaseValue },
+      { name: 'M', value: totalPurchaseValue + (totalGain * 0.35) },
+      { name: 'W', value: totalPurchaseValue + (totalGain * 0.65) },
+      { name: 'D', value: totalPurchaseValue + (totalGain * 0.85) },
+      { name: 'Now', value: totalValue || totalPurchaseValue },
+    ];
+    return points;
+  }, [totalValue, totalPurchaseValue, totalGain]);
+
+  const bestTypeInsight = useMemo(() => {
+    if (whatIfScenarios.length === 0) return '';
+    const best = whatIfScenarios[0];
+    return t('dashboard.bestTypeInsight').replace(
+      '{type}',
+      t(`assetType.${best.type}`) || best.type
+    );
+  }, [whatIfScenarios, t]);
+
+  const heroInsight = useMemo(() => {
+    if (!hasAssets) return '';
+
+    const gainAbs = Math.abs(totalGainPercent).toFixed(1);
+
+    if (concentration?.level === 'high' && concentration.largestAsset) {
+      return t('dashboard.heroInsightConcentrated')
+        .replace('{symbol}', concentration.largestAsset.symbol)
+        .replace('{weight}', concentration.largestAsset.percent.toFixed(1))
+        .replace('{gain}', `${totalGainPercent >= 0 ? '+' : '-'}${gainAbs}`);
+    }
+
+    if (totalGainPercent >= 0) {
+      return t('dashboard.heroInsightPositive')
+        .replace('{gain}', gainAbs)
+        .replace('{cost}', formatCurrency(totalPurchaseValue, 'TRY'))
+        .replace('{value}', formatCurrency(totalValue, 'TRY'));
+    }
+
+    return t('dashboard.heroInsightNegative')
+      .replace('{gain}', gainAbs)
+      .replace('{cost}', formatCurrency(totalPurchaseValue, 'TRY'))
+      .replace('{value}', formatCurrency(totalValue, 'TRY'));
+  }, [
+    hasAssets,
+    concentration,
+    totalGainPercent,
+    totalPurchaseValue,
+    totalValue,
+    t,
+    formatCurrency,
+  ]);
+
+  const gainLabel = `${isPositive ? '+' : ''}${formatCurrency(Math.abs(totalGain), 'TRY')} (${isPositive ? '+' : ''}${totalGainPercent.toFixed(2)}%)`;
 
   return (
-    <div className="min-h-screen bg-gray-50 dark:bg-gray-900 transition-colors">
+    <div className="min-h-screen bg-[radial-gradient(ellipse_at_top,_var(--tw-gradient-stops))] from-sky-50 via-slate-50 to-amber-50/40 dark:from-slate-950 dark:via-slate-900 dark:to-slate-950 transition-colors">
       <Navigation />
-      <div className="max-w-7xl mx-auto p-8">
-        {/* Header */}
-        <div className="mb-8">
-          <h1 className="text-3xl font-bold text-gray-900 dark:text-gray-100" suppressHydrationWarning>
-            {t('dashboard.title')}
-          </h1>
-        </div>
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
+        <PortfolioHero
+          title={t('dashboard.title')}
+          subtitle={t('dashboard.heroSubtitle')}
+          totalValueLabel={t('dashboard.totalPortfolioValue')}
+          formattedValue={formatCurrency(totalValue, 'TRY')}
+          numericValue={totalValue}
+          isPositive={isPositive}
+          gainLabel={gainLabel}
+          insight={heroInsight}
+          loading={loading}
+          sparkline={sparkline}
+          empty={!loading && !hasAssets}
+          emptyTitle={t('dashboard.emptyTitle')}
+          emptyDesc={t('dashboard.emptyDesc')}
+          emptyCta={t('dashboard.emptyCta')}
+          loadingLabel={t('common.loading')}
+        />
 
-        {/* Hero Section - Total Portfolio Value */}
-        <div className="bg-gradient-to-br from-blue-50 to-white dark:from-gray-800 dark:to-gray-700 rounded-xl p-8 mb-8 shadow-sm">
-          <div className="mb-4">
-            <h2 className="text-sm font-medium text-gray-600 dark:text-gray-300 mb-2">
-              {t('dashboard.totalPortfolioValue')}
-            </h2>
-            <div className="text-6xl font-bold font-mono text-gray-900 dark:text-gray-100">
-              {loading ? (
-                <span className="text-2xl">Yükleniyor...</span>
-              ) : (
-                formatCurrency(totalValue, 'TRY')
-              )}
-            </div>
-          </div>
-          <div
-            className={`inline-flex items-center gap-2 rounded-lg px-4 py-2 text-sm font-medium ${
-              isPositive
-                ? 'bg-green-50 dark:bg-green-900/30 text-green-700 dark:text-green-400'
-                : 'bg-red-50 dark:bg-red-900/30 text-red-700 dark:text-red-400'
-            }`}
-          >
-            <span className="text-lg">{isPositive ? '↗' : '↘'}</span>
-            <span>
-              {isPositive ? '+' : ''}
-              {formatCurrency(Math.abs(totalGain), 'TRY').replace(/[^\d,.-]/g, '')}
-            </span>
-            <span className="opacity-80">
-              ({isPositive ? '+' : ''}
-              {totalGainPercent.toFixed(2)}%)
-            </span>
-          </div>
-        </div>
+        <StatStrip
+          loading={loading}
+          loadingLabel="…"
+          items={[
+            {
+              label: t('dashboard.today'),
+              percent: dailyChangePercent,
+              insight: t('dashboard.statInsightDay'),
+            },
+            {
+              label: t('dashboard.thisWeek'),
+              percent: weeklyChangePercent,
+              insight: t('dashboard.statInsightWeek'),
+            },
+            {
+              label: t('dashboard.thisMonth'),
+              percent: monthlyChangePercent,
+              insight: t('dashboard.statInsightMonth'),
+            },
+            {
+              label: t('dashboard.thisYear'),
+              percent: yearlyChangePercent,
+              insight: t('dashboard.statInsightYear'),
+            },
+          ]}
+        />
 
-        {/* Quick Stats */}
-        <div className="grid grid-cols-1 md:grid-cols-4 gap-6 mb-8">
-          <div className="bg-white dark:bg-gray-800 rounded-xl p-6 shadow-sm">
-            <div className="text-sm font-medium text-gray-600 dark:text-gray-400 mb-2">
-              {t('dashboard.today')}
-            </div>
-            <div className={`text-2xl font-bold ${dailyChangePercent >= 0 ? 'text-green-600 dark:text-green-400' : 'text-red-600 dark:text-red-400'}`}>
-              {dailyChangePercent >= 0 ? '+' : ''}{dailyChangePercent.toFixed(2)}%
-            </div>
-            <div className={`text-sm mt-1 ${dailyChangePercent >= 0 ? 'text-green-600 dark:text-green-400' : 'text-red-600 dark:text-red-400'}`}>
-              {dailyChangePercent >= 0 ? '↗' : '↘'}
-            </div>
-          </div>
-          <div className="bg-white dark:bg-gray-800 rounded-xl p-6 shadow-sm">
-            <div className="text-sm font-medium text-gray-600 dark:text-gray-400 mb-2">
-              {t('dashboard.thisWeek')}
-            </div>
-            <div className={`text-2xl font-bold ${weeklyChangePercent >= 0 ? 'text-green-600 dark:text-green-400' : 'text-red-600 dark:text-red-400'}`}>
-              {weeklyChangePercent >= 0 ? '+' : ''}{weeklyChangePercent.toFixed(2)}%
-            </div>
-            <div className={`text-sm mt-1 ${weeklyChangePercent >= 0 ? 'text-green-600 dark:text-green-400' : 'text-red-600 dark:text-red-400'}`}>
-              {weeklyChangePercent >= 0 ? '↗' : '↘'}
-            </div>
-          </div>
-          <div className="bg-white dark:bg-gray-800 rounded-xl p-6 shadow-sm">
-            <div className="text-sm font-medium text-gray-600 dark:text-gray-400 mb-2">
-              {t('dashboard.thisMonth')}
-            </div>
-            <div className={`text-2xl font-bold ${monthlyChangePercent >= 0 ? 'text-green-600 dark:text-green-400' : 'text-red-600 dark:text-red-400'}`}>
-              {monthlyChangePercent >= 0 ? '+' : ''}{monthlyChangePercent.toFixed(2)}%
-            </div>
-            <div className={`text-sm mt-1 ${monthlyChangePercent >= 0 ? 'text-green-600 dark:text-green-400' : 'text-red-600 dark:text-red-400'}`}>
-              {monthlyChangePercent >= 0 ? '↗' : '↘'}
-            </div>
-          </div>
-          <div className="bg-white dark:bg-gray-800 rounded-xl p-6 shadow-sm">
-            <div className="text-sm font-medium text-gray-600 dark:text-gray-400 mb-2">
-              {t('dashboard.thisYear')}
-            </div>
-            <div className={`text-2xl font-bold ${yearlyChangePercent >= 0 ? 'text-green-600 dark:text-green-400' : 'text-red-600 dark:text-red-400'}`}>
-              {yearlyChangePercent >= 0 ? '+' : ''}{yearlyChangePercent.toFixed(2)}%
-            </div>
-            <div className={`text-sm mt-1 ${yearlyChangePercent >= 0 ? 'text-green-600 dark:text-green-400' : 'text-red-600 dark:text-red-400'}`}>
-              {yearlyChangePercent >= 0 ? '↗' : '↘'}
-            </div>
-          </div>
-        </div>
+        <OverviewCharts
+          t={t}
+          formatCurrency={formatCurrency}
+          loading={loading}
+          assetBreakdown={assetBreakdown}
+          returnChartData={returnChartData}
+        />
 
-        {/* Asset Breakdown */}
-        <div className="bg-white dark:bg-gray-800 rounded-xl p-6 shadow-sm mb-8">
-          <h2 className="text-xl font-semibold mb-4 text-gray-900 dark:text-gray-100">
-            {t('dashboard.assetBreakdown')}
-          </h2>
-          {loading ? (
-            <div className="text-center text-gray-500 dark:text-gray-400">Yükleniyor...</div>
-          ) : Object.keys(assetBreakdown).length > 0 ? (
-            <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-              {Object.entries(assetBreakdown).map(([type, data]) => (
-                <div key={type} className="text-center">
-                  <div className="text-sm text-gray-600 dark:text-gray-400 mb-1">
-                    {t(`assetType.${type}`) || type}
-                  </div>
-                  <div className="text-2xl font-bold text-gray-900 dark:text-gray-100">
-                    {data.percent.toFixed(1)}%
-                  </div>
-                  <div className="text-xs text-gray-500 dark:text-gray-400 mt-1">
-                    {formatCurrency(data.value, 'TRY')}
-                  </div>
-                </div>
-              ))}
-            </div>
-          ) : (
-            <div className="text-center text-gray-500 dark:text-gray-400">
-              Henüz varlık eklenmemiş
-            </div>
-          )}
-        </div>
+        <ComparisonHub
+          t={t}
+          formatCurrency={formatCurrency}
+          loading={loading}
+          hasAssets={hasAssets}
+          totalValue={totalValue}
+          whatIfScenarios={whatIfScenarios}
+          topWinners={topWinners}
+          topLosers={topLosers}
+          typeDuels={typeDuels}
+          costVsCurrent={costVsCurrent}
+          concentration={concentration}
+          newThisMonth={newThisMonth}
+          olderHoldings={olderHoldings}
+          bestTypeInsight={bestTypeInsight}
+          comparableAssets={comparableAssets}
+        />
 
-        {/* Asset Type Distribution Pie Chart */}
-        <div className="bg-white dark:bg-gray-800 rounded-xl p-6 shadow-sm mb-8">
-          <h2 className="text-xl font-semibold mb-4 text-gray-900 dark:text-gray-100">
-            {t('dashboard.assetDistribution')}
-          </h2>
-          {loading ? (
-            <div className="h-64 bg-gray-100 dark:bg-gray-700 rounded-lg flex items-center justify-center text-gray-400 dark:text-gray-500">
-              {t('common.loading')}
+        {/* Insight footer */}
+        <section className="relative overflow-hidden rounded-2xl border border-sky-200/70 dark:border-slate-700 mb-8">
+          <div className="absolute inset-0 bg-gradient-to-r from-sky-600/10 via-amber-400/10 to-transparent dark:from-sky-500/20 dark:via-amber-500/10" />
+          <div className="relative p-6 md:p-8 flex items-start gap-4">
+            <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-sky-600 text-white text-xl shadow-lg shadow-sky-600/30">
+              💡
             </div>
-          ) : Object.keys(assetBreakdown).length > 0 ? (
-            <div className="h-96">
-              <ResponsiveContainer width="100%" height="100%">
-                <PieChart>
-                  <Pie
-                    data={Object.keys(assetBreakdown).map(type => ({
-                      name: t(`assetType.${type}`) || type,
-                      value: assetBreakdown[type].value,
-                    }))}
-                    cx="50%"
-                    cy="50%"
-                    labelLine={false}
-                    label={(props) => {
-                      const percent = props.percent ?? 0;
-                      return `${props.name}: ${(percent * 100).toFixed(1)}%`;
-                    }}
-                    outerRadius={120}
-                    fill="#8884d8"
-                    dataKey="value"
-                  >
-                    {Object.keys(assetBreakdown).map((type, index) => {
-                      const colors: Record<string, string> = {
-                        stock: '#3b82f6',      // Mavi
-                        gold: '#f59e0b',       // Altın sarısı
-                        silver: '#6366f1',     // İndigo (gümüş için)
-                        currency: '#06b6d4',   // Cyan (döviz için)
-                        cash: '#a855f7',       // Mor
-                        fund: '#f97316',       // Turuncu (fon için)
-                        crypto: '#f97316'      // Turuncu (kripto için)
-                      };
-                      return (
-                        <PieCell 
-                          key={`cell-${type}`} 
-                          fill={colors[type] || '#6b7280'} 
-                        />
-                      );
-                    })}
-                  </Pie>
-                  <Tooltip 
-                    contentStyle={{ 
-                      backgroundColor: '#1f2937', 
-                      border: '1px solid #374151',
-                      borderRadius: '8px',
-                      color: '#f3f4f6'
-                    }}
-                    formatter={(value) => [
-                      formatCurrency(Number(value), 'TRY'),
-                      t('dashboard.value')
-                    ]}                    
-                  />
-                  <Legend 
-                    wrapperStyle={{ color: '#9ca3af' }}
-                    formatter={(value) => value}
-                  />
-                </PieChart>
-              </ResponsiveContainer>
-            </div>
-          ) : (
-            <div className="h-64 bg-gray-100 dark:bg-gray-700 rounded-lg flex items-center justify-center text-gray-400 dark:text-gray-500">
-              {t('dashboard.chartPlaceholder')}
-            </div>
-          )}
-        </div>
-
-        {/* Return Comparison Chart */}
-        <div className="bg-white dark:bg-gray-800 rounded-xl p-6 shadow-sm mb-8">
-          <h2 className="text-xl font-semibold mb-4 text-gray-900 dark:text-gray-100">
-            {t('dashboard.returnComparison')}
-          </h2>
-          {loading ? (
-            <div className="h-64 bg-gray-100 dark:bg-gray-700 rounded-lg flex items-center justify-center text-gray-400 dark:text-gray-500">
-              {t('common.loading')}
-            </div>
-          ) : returnChartData.length > 0 ? (
-            <div className="h-64 return-chart-container">
-              <ResponsiveContainer width="100%" height="100%">
-                <BarChart 
-                  data={returnChartData} 
-                  margin={{ top: 20, right: 30, left: 20, bottom: 5 }}
-                >
-                  <CartesianGrid strokeDasharray="3 3" stroke="#374151" className="dark:stroke-gray-600" />
-                  <XAxis 
-                    dataKey="type" 
-                    stroke="#9ca3af"
-                    className="dark:stroke-gray-400"
-                    tick={{ fill: '#9ca3af' }}
-                    tickFormatter={(value) => t(`assetType.${value}`) || value}
-                  />
-                  <YAxis 
-                    stroke="#9ca3af"
-                    className="dark:stroke-gray-400"
-                    tick={{ fill: '#9ca3af' }}
-                    tickFormatter={(value) => `${value.toFixed(1)}%`}
-                  />
-                  <Tooltip 
-                    contentStyle={{ 
-                      backgroundColor: 'rgba(31, 41, 55, 0.95)', 
-                      border: '2px solid #6366f1',
-                      borderRadius: '8px',
-                      color: '#ffffff',
-                      fontSize: '14px',
-                      fontWeight: '500',
-                      padding: '12px 16px',
-                      boxShadow: '0 4px 6px -1px rgba(0, 0, 0, 0.3), 0 2px 4px -1px rgba(0, 0, 0, 0.2)'
-                    }}
-                    itemStyle={{
-                      color: '#ffffff',
-                      fontSize: '14px',
-                      fontWeight: '600'
-                    }}
-                    labelStyle={{
-                      color: '#ffffff',
-                      fontSize: '14px',
-                      fontWeight: '700',
-                      marginBottom: '4px'
-                    }}
-                    formatter={(value) => {
-                      const num = Number(value ?? 0);
-                      return [
-                        `${num >= 0 ? '+' : ''}${num.toFixed(2)}%`,
-                        t('common.return'),
-                      ];
-                    }}
-                    
-                    labelFormatter={(label, payload) => {
-                      if (payload && payload[0] && payload[0].payload && payload[0].payload.type) {
-                        return t(`assetType.${payload[0].payload.type}`);
-                      }
-                      return label;
-                    }}
-                  />
-                  <Bar 
-                    dataKey="return" 
-                    radius={[8, 8, 0, 0]}
-                  >
-                    {returnChartData.map((entry, index) => {
-                      // Varlık tipine göre renk belirleme
-                      const assetTypeColors: Record<string, string> = {
-                        stock: '#3b82f6',      // Mavi
-                        gold: '#f59e0b',       // Altın sarısı
-                        silver: '#6366f1',     // İndigo
-                        currency: '#06b6d4',   // Cyan
-                        cash: '#a855f7',       // Mor
-                        fund: '#f97316'        // Turuncu
-                      };
-                      
-                      // Varlık tipine göre renk, yoksa varsayılan renk
-                      const baseColor = assetTypeColors[entry.type.toLowerCase()] || '#6b7280';
-                      
-                      // Eğer zarar varsa rengi koyulaştır
-                      const fillColor = entry.return >= 0 ? baseColor : '#ef4444';
-                      
-                      return (
-                        <Cell 
-                          key={`cell-${index}`}
-                          fill={fillColor}
-                        />
-                      );
-                    })}
-                  </Bar>
-                </BarChart>
-              </ResponsiveContainer>
-            </div>
-          ) : (
-            <div className="h-64 bg-gray-100 dark:bg-gray-700 rounded-lg flex items-center justify-center text-gray-400 dark:text-gray-500">
-              {t('dashboard.chartPlaceholder')}
-            </div>
-          )}
-        </div>
-
-        {/* AI Insights Preview */}
-        <div className="bg-white dark:bg-gray-800 rounded-xl p-6 shadow-sm mb-8">
-          <h2 className="text-xl font-semibold mb-4 text-gray-900 dark:text-gray-100">
-            {t('dashboard.aiInsights')}
-          </h2>
-          <div className="border-l-4 border-blue-500 bg-blue-50 dark:bg-blue-900/30 p-4 rounded-r-lg">
-            <div className="flex items-start gap-3">
-              <span className="text-2xl">💡</span>
-              <div>
-                <h3 className="font-semibold text-gray-900 dark:text-gray-100 mb-1">
-                  {t('dashboard.goldOffsetsCurrency')}
-                </h3>
-                <p className="text-gray-700 dark:text-gray-300 text-sm">
-                  {t('dashboard.goldOffsetsCurrencyDesc')}
-                </p>
-                <div className="mt-2 text-xs text-gray-500 dark:text-gray-400">
-                  {t('dashboard.confidence')}: 85%
-                </div>
+            <div>
+              <h2 className="text-lg font-semibold text-slate-900 dark:text-white mb-1">
+                {t('dashboard.aiInsights')}
+              </h2>
+              <h3 className="font-medium text-slate-800 dark:text-slate-100 mb-1">
+                {t('dashboard.goldOffsetsCurrency')}
+              </h3>
+              <p className="text-sm text-slate-600 dark:text-slate-300 leading-relaxed max-w-3xl">
+                {t('dashboard.goldOffsetsCurrencyDesc')}
+              </p>
+              <div className="mt-3 text-xs font-medium text-slate-500 dark:text-slate-400">
+                {t('dashboard.confidence')}: 85%
               </div>
             </div>
           </div>
-        </div>
+        </section>
       </div>
     </div>
   );

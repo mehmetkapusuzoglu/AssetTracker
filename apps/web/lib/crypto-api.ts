@@ -117,20 +117,22 @@ export async function getCryptoPrice(symbol: string): Promise<CryptoPrice | null
 
     const data = await response.json();
     console.log('📦 Raw crypto price response:', data);
-    
+
+    const rawPrice = data.last_price ?? data.price ?? data.lastPrice;
+    const lastPrice = rawPrice != null ? parseFloat(String(rawPrice)) : NaN;
+
     // Handle the API format: { symbol, name, last_price, date, base_asset, quote_asset }
-    if (data.last_price !== undefined) {
+    if (!Number.isNaN(lastPrice)) {
       return {
         symbol: data.symbol || symbol,
         name: data.name || '',
-        last_price: data.last_price,
+        last_price: lastPrice,
         date: data.date || '',
         base_asset: data.base_asset || '',
         quote_asset: data.quote_asset || '',
-        ...data,
       };
     }
-    
+
     console.warn('⚠️ Unexpected crypto price format:', data);
     return null;
   } catch (error) {

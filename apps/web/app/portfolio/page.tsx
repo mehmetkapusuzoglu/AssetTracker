@@ -1587,6 +1587,56 @@ export default function PortfolioPage() {
     updatePrices(assets);
   };
 
+  const getDefaultsForAssetType = (type: string) => {
+    if (type === 'silver') {
+      return { symbol: 'AG', name: 'KG Külçe Gümüş' };
+    }
+    return { symbol: '', name: '' };
+  };
+
+  const getPurchaseCurrencyForType = (type: string) => {
+    if (type === 'stock' || type === 'currency' || type === 'crypto') return 'USD';
+    return 'TRY';
+  };
+
+  const handleAssetTypeChange = (newType: string) => {
+    const { symbol, name } = getDefaultsForAssetType(newType);
+    setFormData((prev) => ({
+      ...prev,
+      type: newType,
+      symbol,
+      name,
+      quantity: '',
+      purchasePrice: '',
+      purchaseCurrency: getPurchaseCurrencyForType(newType),
+    }));
+    setFormErrors({});
+    setSymbolSearchQuery('');
+    setSymbolSuggestions([]);
+    setShowSymbolSuggestions(false);
+    setFundSearchQuery('');
+    setFundSuggestions([]);
+    setShowFundSuggestions(false);
+    setCryptoSearchQuery('');
+    setCryptoSuggestions([]);
+    setShowCryptoSuggestions(false);
+  };
+
+  const handleQuantityChange = (value: string) => {
+    let next = value;
+    // Browser spinner with tiny steps can emit scientific notation (e.g. 1e-8)
+    if (next && /e/i.test(next)) {
+      const num = Number(next);
+      if (!Number.isNaN(num)) {
+        next = num.toLocaleString('en-US', {
+          useGrouping: false,
+          maximumFractionDigits: 8,
+        });
+      }
+    }
+    setFormData((prev) => ({ ...prev, quantity: next }));
+  };
+
   const resetForm = () => {
     // Get today's date in YYYY-MM-DD format
     const today = new Date();
@@ -1813,14 +1863,17 @@ export default function PortfolioPage() {
           if (data) {
             console.log('✅ Silver data loaded:', data);
             setSilverData(data);
-            // Auto-fill form fields
-            setFormData((prev) => ({
-              ...prev,
-              symbol: data.kod,
-              name: data.mobilAciklama,
-              purchasePrice: data.satisNumeric.toFixed(4),
-              purchaseCurrency: 'TRY', // Silver is always in TRY
-            }));
+            // Auto-fill price; keep fixed silver symbol/name
+            setFormData((prev) => {
+              if (prev.type !== 'silver') return prev;
+              return {
+                ...prev,
+                symbol: 'AG',
+                name: 'KG Külçe Gümüş',
+                purchasePrice: data.satisNumeric.toFixed(4),
+                purchaseCurrency: 'TRY', // Silver is always in TRY
+              };
+            });
           } else {
             setSilverDataError(t('portfolio.silverDataNotFound'));
           }
@@ -2624,33 +2677,7 @@ export default function PortfolioPage() {
                 </label>
                 <select
                   value={formData.type}
-                  onChange={(e) => {
-                    const newType = e.target.value;
-                    setFormData({ 
-                      ...formData, 
-                      type: newType,
-                      purchaseCurrency: newType === 'stock' ? 'USD' : newType === 'currency' ? 'USD' : newType === 'crypto' ? 'USD' : newType === 'cash' ? 'TRY' : 'TRY'
-                    });
-                    if (newType !== 'stock') {
-                      setSymbolSearchQuery('');
-                      setSymbolSuggestions([]);
-                      setShowSymbolSuggestions(false);
-                    }
-                    if (newType === 'gold' && goldTypes.length === 0) {
-                      // Will be fetched by useEffect
-                    }
-                    if (newType === 'fund') {
-                      // Clear fund search when switching to fund type
-                      setFundSearchQuery('');
-                      setFundSuggestions([]);
-                      setShowFundSuggestions(false);
-                      // Will be fetched by useEffect if list is empty
-                    } else {
-                      setFundSearchQuery('');
-                      setFundSuggestions([]);
-                      setShowFundSuggestions(false);
-                    }
-                  }}
+                  onChange={(e) => handleAssetTypeChange(e.target.value)}
                   className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 bg-white dark:bg-gray-700 text-gray-900 dark:text-gray-100"
                   required
                 >
@@ -2997,7 +3024,7 @@ export default function PortfolioPage() {
                       <div className="w-full px-3 py-2 border border-red-300 dark:border-red-600 rounded-lg bg-red-50 dark:bg-red-900/20">
                         <p className="text-sm text-red-600 dark:text-red-400 font-medium">⚠️ {fundListError}</p>
                         <p className="text-xs text-red-500 dark:text-red-500 mt-1">
-                          API: https://assetapi.onrender.com/api/funds
+                          API: https://asset-api-three.vercel.app/api/funds
                         </p>
                         <button
                           type="button"
@@ -3022,7 +3049,7 @@ export default function PortfolioPage() {
                           ⚠️ {t('portfolio.fundListEmpty')}
                         </p>
                         <p className="text-xs text-yellow-500 dark:text-yellow-500 mt-1">
-                          API: https://assetapi.onrender.com/api/funds
+                          API: https://asset-api-three.vercel.app/api/funds
                         </p>
                       </div>
                     ) : (
@@ -3136,7 +3163,7 @@ export default function PortfolioPage() {
                       <div className="w-full px-3 py-2 border border-red-300 dark:border-red-600 rounded-lg bg-red-50 dark:bg-red-900/20">
                         <p className="text-sm text-red-600 dark:text-red-400 font-medium">⚠️ {cryptoListError}</p>
                         <p className="text-xs text-red-500 dark:text-red-500 mt-1">
-                          API: https://assetapi.onrender.com/api/crypto
+                          API: https://asset-api-three.vercel.app/api/crypto
                         </p>
                         <button
                           type="button"
@@ -3160,7 +3187,7 @@ export default function PortfolioPage() {
                           ⚠️ {t('portfolio.cryptoListEmpty')}
                         </p>
                         <p className="text-xs text-yellow-500 dark:text-yellow-500 mt-1">
-                          API: https://assetapi.onrender.com/api/crypto
+                          API: https://asset-api-three.vercel.app/api/crypto
                         </p>
                       </div>
                     ) : (
@@ -3202,14 +3229,20 @@ export default function PortfolioPage() {
                                   setCryptoSearchQuery(`${crypto.symbol} - ${crypto.name}`);
                                   try {
                                     const priceData = await getCryptoPrice(crypto.symbol);
-                                    if (priceData && priceData.last_price) {
+                                    const lastPrice = priceData?.last_price != null
+                                      ? Number(priceData.last_price)
+                                      : NaN;
+                                    if (!Number.isNaN(lastPrice) && lastPrice > 0) {
                                       setFormData((prev) => ({
                                         ...prev,
                                         symbol: crypto.symbol,
                                         name: crypto.name,
-                                        purchasePrice: priceData.last_price.toFixed(8),
+                                        purchasePrice: lastPrice.toFixed(8),
                                         purchaseCurrency: 'USD', // Always USD for crypto
                                       }));
+                                      console.log('✅ Crypto price applied to form:', lastPrice);
+                                    } else {
+                                      console.warn('⚠️ Crypto price unavailable for:', crypto.symbol, priceData);
                                     }
                                   } catch (error) {
                                     console.error('❌ Error fetching crypto price:', error);
@@ -3273,11 +3306,10 @@ export default function PortfolioPage() {
                 </label>
                 <input
                   type="number"
-                  step="0.00000001"
+                  step="any"
+                  min="0"
                   value={formData.quantity}
-                  onChange={(e) =>
-                    setFormData({ ...formData, quantity: e.target.value })
-                  }
+                  onChange={(e) => handleQuantityChange(e.target.value)}
                   className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 bg-white dark:bg-gray-700 text-gray-900 dark:text-gray-100"
                   placeholder="0.00"
                   required
@@ -3406,14 +3438,7 @@ export default function PortfolioPage() {
                 </label>
                 <select
                   value={formData.type}
-                  onChange={(e) => {
-                    const newType = e.target.value;
-                    setFormData({ 
-                      ...formData, 
-                      type: newType,
-                      purchaseCurrency: newType === 'stock' ? 'USD' : newType === 'currency' ? 'USD' : newType === 'crypto' ? 'USD' : newType === 'cash' ? 'TRY' : 'TRY'
-                    });
-                  }}
+                  onChange={(e) => handleAssetTypeChange(e.target.value)}
                   className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 bg-white dark:bg-gray-700 text-gray-900 dark:text-gray-100"
                   required
                 >
@@ -3637,7 +3662,7 @@ export default function PortfolioPage() {
                       <div className="w-full px-3 py-2 border border-red-300 dark:border-red-600 rounded-lg bg-red-50 dark:bg-red-900/20">
                         <p className="text-sm text-red-600 dark:text-red-400 font-medium">⚠️ {fundListError}</p>
                         <p className="text-xs text-red-500 dark:text-red-500 mt-1">
-                          API: https://assetapi.onrender.com/api/funds
+                          API: https://asset-api-three.vercel.app/api/funds
                         </p>
                         <button
                           type="button"
@@ -3662,7 +3687,7 @@ export default function PortfolioPage() {
                           ⚠️ {t('portfolio.fundListEmpty')}
                         </p>
                         <p className="text-xs text-yellow-500 dark:text-yellow-500 mt-1">
-                          API: https://assetapi.onrender.com/api/funds
+                          API: https://asset-api-three.vercel.app/api/funds
                         </p>
                       </div>
                     ) : (
@@ -3797,11 +3822,10 @@ export default function PortfolioPage() {
                 </label>
                 <input
                   type="number"
-                  step="0.00000001"
+                  step="any"
+                  min="0"
                   value={formData.quantity}
-                  onChange={(e) =>
-                    setFormData({ ...formData, quantity: e.target.value })
-                  }
+                  onChange={(e) => handleQuantityChange(e.target.value)}
                   className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 bg-white dark:bg-gray-700 text-gray-900 dark:text-gray-100"
                   placeholder="0.00"
                   required

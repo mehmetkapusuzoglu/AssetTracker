@@ -5,7 +5,7 @@ export const dynamic = 'force-dynamic';
 export const revalidate = 0;
 
 // Try 127.0.0.1 instead of localhost for better Node.js compatibility
-const FUND_API_BASE_URL = process.env.FUND_API_URL || 'https://assetapi.onrender.com';
+const FUND_API_BASE_URL = process.env.FUND_API_URL || 'https://asset-api-three.vercel.app';
 const FUND_API_TOKEN = '550e8400-e29b-41d4-a716-446655440000';
 
 /**
