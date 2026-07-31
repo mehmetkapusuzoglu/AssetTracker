@@ -1,7 +1,6 @@
 # API Routes Test Kılavuzu
 
 ## Dev Server'ı Başlatma
-
 PowerShell path encoding sorunu nedeniyle, dev server'ı manuel olarak başlatmanız gerekiyor:
 
 1. **Terminal/PowerShell'de şu komutu çalıştırın:**
