@@ -55,16 +55,22 @@ export class GoldController {
         });
       }
 
-      // Map to our format
-      const goldTypes: GoldType[] = response.data.map((item) => ({
-        kod: item.Kod,
-        widgetAciklama: item.WidgetAciklama,
-        mobilAciklama: item.MobilAciklama,
-        satis: item.Satis,
-        satisNumeric: this.parsePrice(item.Satis),
-        alis: item.Alis,
-        alisNumeric: this.parsePrice(item.Alis),
-      }));
+      // Map to our format and drop blank/incomplete rows
+      const goldTypes: GoldType[] = response.data
+        .map((item) => ({
+          kod: item.Kod,
+          widgetAciklama: item.WidgetAciklama,
+          mobilAciklama: item.MobilAciklama,
+          satis: item.Satis,
+          satisNumeric: this.parsePrice(item.Satis),
+          alis: item.Alis,
+          alisNumeric: this.parsePrice(item.Alis),
+        }))
+        .filter((item) => {
+          const kod = String(item.kod ?? '').trim();
+          const label = String(item.widgetAciklama || item.mobilAciklama || '').trim();
+          return Boolean(kod && label);
+        });
 
       console.log(`✅ Found ${goldTypes.length} gold types`);
 

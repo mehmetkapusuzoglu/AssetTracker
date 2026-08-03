@@ -197,40 +197,39 @@ export function useUpdateAsset() {
 }
 
 /**
- * Delete an asset
+ * Delete an asset (API when available, always sync localStorage for local-first UX)
  */
 export function useDeleteAsset() {
   const queryClient = useQueryClient();
 
   return useMutation({
     mutationFn: async (id: string) => {
+      let apiError: unknown = null;
+
       try {
         await apiClient.delete(`/api/v1/assets/${id}`);
-        // Also remove from localStorage
-        if (typeof window !== 'undefined') {
-          const stored = localStorage.getItem('portfolio_assets');
-          if (stored) {
-            const existing: Asset[] = JSON.parse(stored);
-            const filtered = existing.filter(a => a.id !== id);
-            localStorage.setItem('portfolio_assets', JSON.stringify(filtered));
-            window.dispatchEvent(new Event('portfolio_assets_updated'));
-          }
-        }
       } catch (error) {
-        // If API fails, remove from localStorage only
-        if (typeof window !== 'undefined') {
-          const stored = localStorage.getItem('portfolio_assets');
-          if (stored) {
-            const existing: Asset[] = JSON.parse(stored);
-            const filtered = existing.filter(a => a.id !== id);
-            localStorage.setItem('portfolio_assets', JSON.stringify(filtered));
-            window.dispatchEvent(new Event('portfolio_assets_updated'));
-          }
-        }
-        throw error;
+        // Local-only portfolios often have no matching API row — keep going with localStorage
+        apiError = error;
+        console.warn('API delete failed, removing from localStorage only:', error);
       }
+
+      if (typeof window !== 'undefined') {
+        const stored = localStorage.getItem('portfolio_assets');
+        const existing: Asset[] = stored ? JSON.parse(stored) : [];
+        const filtered = existing.filter((a) => a.id !== id);
+        localStorage.setItem('portfolio_assets', JSON.stringify(filtered));
+        window.dispatchEvent(new Event('portfolio_assets_updated'));
+      }
+
+      // Only fail the mutation if we could not update local storage either
+      // (API failure alone is OK for local-first mode)
+      return { id, apiError: apiError ? String(apiError) : null };
     },
-    onSuccess: () => {
+    onSuccess: (_result, id) => {
+      queryClient.setQueryData<{ assets: Asset[] }>(['assets'], (prev) => ({
+        assets: (prev?.assets || []).filter((a) => a.id !== id),
+      }));
       queryClient.invalidateQueries({ queryKey: ['assets'] });
     },
   });

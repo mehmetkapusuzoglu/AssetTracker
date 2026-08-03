@@ -10,6 +10,8 @@ interface PortfolioHeroProps {
   totalValueLabel: string;
   formattedValue: string;
   numericValue: number;
+  /** ISO currency for formatting the animated total (already converted) */
+  currencyCode?: string;
   isPositive: boolean;
   gainLabel: string;
   insight: string;
@@ -28,6 +30,7 @@ export function PortfolioHero({
   totalValueLabel,
   formattedValue,
   numericValue,
+  currencyCode = 'TRY',
   isPositive,
   gainLabel,
   insight,
@@ -41,18 +44,16 @@ export function PortfolioHero({
 }: PortfolioHeroProps) {
   const animated = useCountUp(numericValue, 1100, !loading && !empty);
 
-  // Keep currency formatting from parent; show animated digits only when we can parse
   const displayValue = loading
     ? loadingLabel
     : empty
       ? formattedValue
-      : formattedValue.replace(
-          /[\d.,]+/,
-          new Intl.NumberFormat('tr-TR', {
-            minimumFractionDigits: 2,
-            maximumFractionDigits: 2,
-          }).format(animated)
-        );
+      : new Intl.NumberFormat('tr-TR', {
+          style: 'currency',
+          currency: currencyCode,
+          minimumFractionDigits: 2,
+          maximumFractionDigits: 2,
+        }).format(animated);
 
   return (
     <section className="relative overflow-hidden rounded-2xl mb-8 border border-sky-200/60 dark:border-slate-700">

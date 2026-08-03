@@ -22,6 +22,8 @@ import {
   AgeBucket,
   ComparableAsset,
   getTypeMeta,
+  getAssetDisplayLabel,
+  getAssetSecondaryLabel,
 } from '../types';
 import { AssetPairCompare } from './AssetPairCompare';
 
@@ -250,9 +252,11 @@ export function ComparisonHub({
                                 <span>{meta.icon}</span>
                                 <div className="min-w-0">
                                   <div className="font-medium text-slate-900 dark:text-white truncate">
-                                    {asset.symbol}
+                                    {getAssetDisplayLabel(asset)}
                                   </div>
-                                  <div className="text-xs text-slate-500 truncate">{asset.name}</div>
+                                  {getAssetSecondaryLabel(asset) ? (
+                                    <div className="text-xs text-slate-500 truncate">{getAssetSecondaryLabel(asset)}</div>
+                                  ) : null}
                                 </div>
                               </div>
                               <div className="text-right shrink-0">
@@ -290,9 +294,11 @@ export function ComparisonHub({
                                 <span>{meta.icon}</span>
                                 <div className="min-w-0">
                                   <div className="font-medium text-slate-900 dark:text-white truncate">
-                                    {asset.symbol}
+                                    {getAssetDisplayLabel(asset)}
                                   </div>
-                                  <div className="text-xs text-slate-500 truncate">{asset.name}</div>
+                                  {getAssetSecondaryLabel(asset) ? (
+                                    <div className="text-xs text-slate-500 truncate">{getAssetSecondaryLabel(asset)}</div>
+                                  ) : null}
                                 </div>
                               </div>
                               <div className="text-right shrink-0">
@@ -478,8 +484,8 @@ export function ComparisonHub({
                       {[
                         {
                           title: t('dashboard.largestAsset'),
-                          name: concentration.largestAsset.symbol,
-                          sub: concentration.largestAsset.name,
+                          name: getAssetDisplayLabel(concentration.largestAsset),
+                          sub: t(`assetType.${concentration.largestAsset.type}`) || concentration.largestAsset.type,
                           percent: concentration.largestAsset.percent,
                           value: concentration.largestAsset.value,
                           color: getTypeMeta(concentration.largestAsset.type).color,

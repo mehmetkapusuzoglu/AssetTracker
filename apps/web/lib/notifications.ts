@@ -1,6 +1,8 @@
 /**
- * Push Notification Utility
- * Handles browser notifications and permission requests
+ * Cross-browser notification helpers (Chrome, Firefox, Edge, Safari).
+ * - Promise + legacy callback permission APIs
+ * - Service Worker showNotification with Notification() fallback
+ * - Secure-context checks and unsupported-option stripping
  */
 
 export interface NotificationOptions {
@@ -15,12 +17,57 @@ export interface NotificationOptions {
   vibrate?: number[];
 }
 
+export type NotificationSupportReason =
+  | 'ok'
+  | 'unsupported'
+  | 'insecure'
+  | 'denied'
+  | 'default'
+  | 'granted';
+
+const DEFAULT_ICON = '/favicon.svg';
+
+/** True when Notification.requestPermission returns a Promise (modern browsers). */
+function permissionApiUsesPromise(): boolean {
+  try {
+    // Legacy Safari: requestPermission(callback) → length === 1
+    // Modern: requestPermission() → Promise, length === 0
+    return typeof Notification !== 'undefined' && Notification.requestPermission.length === 0;
+  } catch {
+    return false;
+  }
+}
+
+export function isNotificationApiAvailable(): boolean {
+  return typeof window !== 'undefined' && 'Notification' in window;
+}
+
+export function isSecureNotificationContext(): boolean {
+  if (typeof window === 'undefined') return false;
+  // Browsers require secure context except some localhost exceptions
+  return Boolean(window.isSecureContext);
+}
+
+export function getNotificationSupportStatus(): NotificationSupportReason {
+  if (!isNotificationApiAvailable()) return 'unsupported';
+  if (!isSecureNotificationContext()) return 'insecure';
+  if (Notification.permission === 'granted') return 'granted';
+  if (Notification.permission === 'denied') return 'denied';
+  return 'default';
+}
+
 /**
- * Request notification permission from the user
+ * Request notification permission from the user.
+ * Must be called from a user gesture (click) for Safari / Firefox.
  */
 export async function requestNotificationPermission(): Promise<NotificationPermission> {
-  if (!('Notification' in window)) {
+  if (!isNotificationApiAvailable()) {
     console.warn('This browser does not support notifications');
+    return 'denied';
+  }
+
+  if (!isSecureNotificationContext()) {
+    console.warn('Notifications require a secure context (HTTPS or localhost)');
     return 'denied';
   }
 
@@ -28,12 +75,31 @@ export async function requestNotificationPermission(): Promise<NotificationPermi
     return 'granted';
   }
 
-  if (Notification.permission !== 'denied') {
-    const permission = await Notification.requestPermission();
-    return permission;
+  if (Notification.permission === 'denied') {
+    return 'denied';
   }
 
-  return 'denied';
+  try {
+    if (permissionApiUsesPromise()) {
+      const permission = await Notification.requestPermission();
+      return permission;
+    }
+
+    // Legacy callback-based API (older Safari)
+    return await new Promise<NotificationPermission>((resolve) => {
+      Notification.requestPermission((permission) => {
+        resolve(permission);
+      });
+    });
+  } catch (error) {
+    console.error('Notification.requestPermission failed:', error);
+    // Fall back to reading current permission after a failed request
+    try {
+      return Notification.permission;
+    } catch {
+      return 'denied';
+    }
+  }
 }
 
 /**
@@ -41,24 +107,37 @@ export async function requestNotificationPermission(): Promise<NotificationPermi
  */
 export function canSendNotifications(): boolean {
   return (
-    'Notification' in window &&
+    isNotificationApiAvailable() &&
+    isSecureNotificationContext() &&
     Notification.permission === 'granted'
   );
 }
 
 /**
- * Register service worker for push notifications
+ * Register service worker for push / showNotification
  */
 export async function registerServiceWorker(): Promise<ServiceWorkerRegistration | null> {
-  if (!('serviceWorker' in navigator)) {
+  if (typeof navigator === 'undefined' || !('serviceWorker' in navigator)) {
     console.warn('Service workers are not supported');
     return null;
   }
 
+  if (!isSecureNotificationContext()) {
+    console.warn('Service workers require a secure context');
+    return null;
+  }
+
   try {
+    const existing = await navigator.serviceWorker.getRegistration('/');
+    if (existing) {
+      await navigator.serviceWorker.ready;
+      return existing;
+    }
+
     const registration = await navigator.serviceWorker.register('/service-worker.js', {
       scope: '/',
     });
+    await navigator.serviceWorker.ready;
     console.log('Service Worker registered:', registration);
     return registration;
   } catch (error) {
@@ -67,88 +146,93 @@ export async function registerServiceWorker(): Promise<ServiceWorkerRegistration
   }
 }
 
+function buildShowOptions(options: NotificationOptions): NotificationOptions & Record<string, unknown> {
+  // Prefer PNG icons — SVG is unreliable outside Chromium
+  const base: NotificationOptions & Record<string, unknown> = {
+    body: options.body,
+    icon: options.icon || DEFAULT_ICON,
+    badge: options.badge || DEFAULT_ICON,
+    tag: options.tag || 'default',
+    requireInteraction: options.requireInteraction ?? false,
+    data: options.data || {},
+  };
+
+  if (options.silent !== undefined) {
+    base.silent = options.silent;
+  }
+
+  // vibrate is not supported everywhere; only include when the Vibration API exists
+  if (options.vibrate && typeof navigator !== 'undefined' && 'vibrate' in navigator) {
+    base.vibrate = options.vibrate;
+  }
+
+  return base;
+}
+
 /**
- * Send a browser notification
+ * Show a notification via Service Worker when possible, else Notification constructor.
  */
-export async function sendNotification(options: NotificationOptions): Promise<void> {
-  // Request permission if not already granted
-  const permission = await requestNotificationPermission();
-  
-  if (permission !== 'granted') {
-    console.warn('Notification permission not granted');
+export async function showBrowserNotification(options: NotificationOptions): Promise<void> {
+  if (!canSendNotifications()) {
+    console.warn('Cannot show notification — missing support or permission');
     return;
   }
 
-  // Register service worker if not already registered
-  await registerServiceWorker();
+  const showOptions = buildShowOptions(options);
 
-  // Send notification
-  if ('Notification' in window && Notification.permission === 'granted') {
-    const notificationOptions: NotificationOptions = {
-      icon: '/favicon.svg',
-      badge: '/favicon.svg',
-      tag: 'default',
-      requireInteraction: false,
-      ...options,
+  // Prefer SW path (required/preferred on many mobile browsers & Safari)
+  try {
+    const registration = await registerServiceWorker();
+    if (registration?.showNotification) {
+      await registration.showNotification(options.title, showOptions);
+      return;
+    }
+  } catch (error) {
+    console.warn('Service Worker showNotification failed, falling back:', error);
+  }
+
+  // Fallback: direct Notification API (desktop Chrome/Firefox/Edge)
+  try {
+    const notification = new Notification(options.title, showOptions);
+    notification.onclick = () => {
+      try {
+        window.focus();
+      } catch {
+        /* ignore */
+      }
+      notification.close();
+      if (options.data?.url && typeof options.data.url === 'string') {
+        window.location.href = options.data.url;
+      }
     };
-
-    const browserNotificationOptions: Omit<NotificationOptions, 'title'> = {
-      body: options.body,
-      icon: notificationOptions.icon,
-      badge: notificationOptions.badge,
-      tag: notificationOptions.tag,
-      requireInteraction: notificationOptions.requireInteraction,
-      data: notificationOptions.data,
-      ...(notificationOptions.silent !== undefined && { silent: notificationOptions.silent }),
-    };
-
-    new Notification(options.title, browserNotificationOptions);
+  } catch (error) {
+    console.error('Notification constructor failed:', error);
+    throw error;
   }
 }
 
 /**
- * Send a push notification via service worker
+ * Send a browser notification
  */
-export async function sendPushNotification(options: NotificationOptions): Promise<void> {
-  // Request permission if not already granted
+export async function sendNotification(options: NotificationOptions): Promise<void> {
   const permission = await requestNotificationPermission();
-  
   if (permission !== 'granted') {
     console.warn('Notification permission not granted');
     return;
   }
+  await showBrowserNotification(options);
+}
 
-  // Register service worker
-  const registration = await registerServiceWorker();
-  
-  if (!registration) {
-    // Fallback to regular notification
-    await sendNotification(options);
+/**
+ * Send a push notification via service worker (with constructor fallback)
+ */
+export async function sendPushNotification(options: NotificationOptions): Promise<void> {
+  const permission = await requestNotificationPermission();
+  if (permission !== 'granted') {
+    console.warn('Notification permission not granted');
     return;
   }
-
-  // Send push notification via service worker
-  const notificationOptions: {
-    body: string;
-    icon?: string;
-    badge?: string;
-    tag?: string;
-    requireInteraction?: boolean;
-    data?: any;
-    silent?: boolean;
-    vibrate?: number[];
-  } = {
-    body: options.body,
-    icon: options.icon || '/icon-192x192.png',
-    badge: options.badge || '/icon-192x192.png',
-    tag: options.tag || 'default',
-    requireInteraction: options.requireInteraction || false,
-    data: options.data || {},
-    ...(options.silent !== undefined && { silent: options.silent }),
-    ...(options.vibrate && { vibrate: options.vibrate }),
-  };
-
-  await registration.showNotification(options.title, notificationOptions);
+  await showBrowserNotification(options);
 }
 
 /**
@@ -179,9 +263,8 @@ export async function sendValuationNotification(
   gainPercentChange?: number,
   valueChange?: number
 ): Promise<void> {
-  // Check permission first
-  const permission = await requestNotificationPermission();
-  if (permission !== 'granted') {
+  if (!canSendNotifications()) {
+    // Do not prompt from background valuation — only show if already granted
     console.warn('Notification permission not granted, cannot send notification');
     return;
   }
@@ -189,20 +272,20 @@ export async function sendValuationNotification(
   const isProfit = totalGain >= 0;
   const emoji = isProfit ? '📈' : '📉';
   const sign = isProfit ? '+' : '';
-  
+
   const title = `${emoji} Varlık Değerlemesi Tamamlandı`;
-  
-  // Build notification body with change information if available
-  let body = `Toplam Değer: ${formatCurrencyForNotification(totalValue, currency)}\n` +
+
+  let body =
+    `Toplam Değer: ${formatCurrencyForNotification(totalValue, currency)}\n` +
     `Kar/Zarar: ${sign}${formatCurrencyForNotification(totalGain, currency)} (${sign}${totalGainPercent.toFixed(2)}%)`;
-  
-  // Add change information if available
+
   if (gainChange !== undefined && gainPercentChange !== undefined && valueChange !== undefined) {
     const gainChangeSign = gainChange >= 0 ? '+' : '';
     const valueChangeSign = valueChange >= 0 ? '+' : '';
     const gainPercentChangeSign = gainPercentChange >= 0 ? '+' : '';
-    
-    body += `\n\nDeğişim:\n` +
+
+    body +=
+      `\n\nDeğişim:\n` +
       `Değer: ${valueChangeSign}${formatCurrencyForNotification(valueChange, currency)}\n` +
       `Kar/Zarar: ${gainChangeSign}${formatCurrencyForNotification(gainChange, currency)} (${gainPercentChangeSign}${gainPercentChange.toFixed(2)}%)`;
   }
@@ -210,7 +293,7 @@ export async function sendValuationNotification(
   console.log('📢 Preparing to send notification:', { title, body });
 
   try {
-    await sendPushNotification({
+    await showBrowserNotification({
       title,
       body,
       tag: 'valuation',
@@ -225,6 +308,7 @@ export async function sendValuationNotification(
         gainChange,
         gainPercentChange,
         valueChange,
+        url: '/portfolio',
       },
     });
     console.log('✅ Notification sent successfully');

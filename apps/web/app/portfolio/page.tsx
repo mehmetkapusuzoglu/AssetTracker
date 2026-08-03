@@ -1,6 +1,7 @@
 'use client';
 
-import { useState, useEffect, useCallback, useRef, useMemo } from 'react';
+import { useState, useEffect, useCallback, useRef, useMemo, type ChangeEvent } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import { useI18n } from '@/lib/i18n';
 import { useTheme } from '@/lib/theme';
 import { useCurrency } from '@/lib/currency';
@@ -17,12 +18,21 @@ import { sendValuationNotification, requestNotificationPermission, registerServi
 import { useAssets, useCreateAsset, useUpdateAsset, useDeleteAsset, Asset } from '@asset-tracker/api-client';
 import { useToast } from '@/lib/toast';
 import { validateAssetForm, getValidationErrorMessage, AssetFormData } from '@/lib/validation';
+import { FormSelect } from '@/components/ui/FormSelect';
+import { FormDateField } from '@/components/ui/FormDateField';
+import {
+  downloadPortfolioExport,
+  readPortfolioFile,
+  mergePortfolioAssets,
+  type PortfolioImportMode,
+} from '@/lib/portfolio-transfer';
 
 export default function PortfolioPage() {
-  const { t } = useI18n();
+  const { t, language } = useI18n();
   const { theme } = useTheme();
   const { currency: selectedCurrency } = useCurrency();
   const toast = useToast();
+  const queryClient = useQueryClient();
   
   // API hooks
   const { data: assetsData, isLoading: loadingAssets, refetch: refetchAssets } = useAssets();
@@ -48,6 +58,11 @@ export default function PortfolioPage() {
   const [searchQuery, setSearchQuery] = useState('');
   const [sortBy, setSortBy] = useState<'name' | 'gainPercent' | 'currentValue' | 'type'>('name');
   const [sortOrder, setSortOrder] = useState<'asc' | 'desc'>('asc');
+  const [pendingImportAssets, setPendingImportAssets] = useState<Asset[] | null>(null);
+  const [showImportModal, setShowImportModal] = useState(false);
+  const [showAssetsMenu, setShowAssetsMenu] = useState(false);
+  const importFileInputRef = useRef<HTMLInputElement>(null);
+  const assetsMenuRef = useRef<HTMLDivElement>(null);
   // Get today's date in YYYY-MM-DD format for initial state
   const getTodayDate = () => {
     const today = new Date();
@@ -108,6 +123,24 @@ export default function PortfolioPage() {
     };
     fetchRates();
   }, [selectedCurrency]);
+
+  useEffect(() => {
+    if (!showAssetsMenu) return;
+    const onPointer = (e: MouseEvent) => {
+      if (!assetsMenuRef.current?.contains(e.target as Node)) {
+        setShowAssetsMenu(false);
+      }
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setShowAssetsMenu(false);
+    };
+    document.addEventListener('mousedown', onPointer);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('mousedown', onPointer);
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [showAssetsMenu]);
 
   // Load assets from localStorage
   const loadAssetsFromStorage = (): Asset[] => {
@@ -287,136 +320,54 @@ export default function PortfolioPage() {
     return assetsWithGains;
   }, [convertToTRY]);
 
-  // Load assets from API or localStorage fallback
+  // Load assets from localStorage (source of truth) with API as optional seed
   useEffect(() => {
     // If API is still loading, wait
     if (loadingAssets) {
       return;
     }
 
-    // If API returned data, use it
-    // Only update if the data is different from current state (to prevent overwriting manual deletions)
-    if (assetsData?.assets && assetsData.assets.length > 0) {
-      // Check if the data is actually different from current state
-      const currentAssetIds = new Set(assets.map(a => a.id));
-      const newAssetIds = new Set(assetsData.assets.map(a => a.id));
-      const isDifferent = assetsData.assets.length !== assets.length || 
-        ![...newAssetIds].every(id => currentAssetIds.has(id));
-      
-      if (isDifferent || assets.length === 0) {
-        fixCryptoAssets(assetsData.assets).then(async (fixedAssets) => {
-          // Calculate gains for all assets
-          const assetsWithGains = await calculateAssetGains(fixedAssets);
-          setAssets(assetsWithGains);
-          calculateTotals(assetsWithGains, false);
-          calculateTotalPurchaseValueAtCurrentBuyPrice(assetsWithGains);
-          setLoading(false);
-          console.log('✅ Loaded', assetsWithGains.length, 'assets from API with gains calculated');
-        });
+    const applyList = async (list: Asset[], source: string) => {
+      const fixedAssets = await fixCryptoAssets(list);
+      const assetsWithGains = await calculateAssetGains(fixedAssets);
+      setAssets(assetsWithGains);
+      calculateTotals(assetsWithGains, false);
+      calculateTotalPurchaseValueAtCurrentBuyPrice(assetsWithGains);
+      setLoading(false);
+      console.log(`✅ Loaded ${assetsWithGains.length} assets from ${source}`);
+    };
+
+    // Local-first: if portfolio_assets key exists (even as []), trust it
+    if (typeof window !== 'undefined') {
+      const raw = localStorage.getItem('portfolio_assets');
+      if (raw !== null) {
+        try {
+          const stored = JSON.parse(raw);
+          const list = Array.isArray(stored) ? stored : [];
+          void applyList(list, 'localStorage');
+          return;
+        } catch (error) {
+          console.error('Error parsing localStorage assets:', error);
+        }
       }
-      return;
     }
 
-    // If API returned empty array or no data, try localStorage
-    const storedAssets = loadAssetsFromStorage();
-    if (storedAssets.length > 0) {
-      fixCryptoAssets(storedAssets).then(async (fixedAssets) => {
-        // Calculate gains for all assets
-        const assetsWithGains = await calculateAssetGains(fixedAssets);
-        setAssets(assetsWithGains);
-        calculateTotals(assetsWithGains, false);
-        calculateTotalPurchaseValueAtCurrentBuyPrice(assetsWithGains);
-        setLoading(false);
-        console.log('✅ Loaded', assetsWithGains.length, 'assets from localStorage (fallback) with gains calculated');
+    // No local key yet — seed from API if available
+    if (assetsData?.assets && assetsData.assets.length > 0) {
+      void applyList(assetsData.assets, 'API').then(() => {
+        saveAssetsToStorage(assetsData.assets);
       });
       return;
     }
 
-    // If no stored assets, use mock data only on first load
-    if (assets.length === 0) {
-      const mockAssets: Asset[] = [
-        {
-          id: '1',
-          type: 'stock',
-          symbol: 'AAPL',
-          name: 'Apple Inc.',
-          quantity: 10,
-          purchasePrice: 150.00,
-          purchaseCurrency: 'USD',
-          purchaseDate: '2024-01-01',
-          currentPrice: 175.50,
-          currentCurrency: 'USD',
-          currentValue: 1755.00,
-          currentValueInTRY: 0, // Will be calculated
-          gain: 255.00,
-          gainPercent: 17.0,
-          gainInTRY: 0, // Will be calculated
-        },
-        {
-          id: '2',
-          type: 'gold',
-          symbol: 'GOLD',
-          name: 'Gold',
-          quantity: 30,
-          purchasePrice: 1200.00,
-          purchaseCurrency: 'TRY',
-          purchaseDate: '2024-01-15',
-          currentPrice: 1250.00,
-          currentCurrency: 'TRY',
-          currentValue: 37500.00,
-          currentValueInTRY: 37500.00,
-          gain: 1500.00,
-          gainPercent: 4.17,
-          gainInTRY: 1500.00,
-        },
-        {
-          id: '3',
-          type: 'currency',
-          symbol: 'USD',
-          name: 'US Dollar',
-          quantity: 5000,
-          purchasePrice: 32.50,
-          purchaseCurrency: 'TRY',
-          purchaseDate: '2024-02-01',
-          currentPrice: 34.20,
-          currentCurrency: 'TRY',
-          currentValue: 171000.00,
-          currentValueInTRY: 171000.00,
-          gain: 8500.00,
-          gainPercent: 5.23,
-          gainInTRY: 8500.00,
-        },
-        {
-          id: '4',
-          type: 'cash',
-          symbol: 'TRY',
-          name: 'Turkish Lira',
-          quantity: 50000,
-          purchasePrice: 1.00,
-          purchaseCurrency: 'TRY',
-          purchaseDate: '2024-01-01',
-          currentPrice: 1.00,
-          currentCurrency: 'TRY',
-          currentValue: 50000.00,
-          currentValueInTRY: 50000.00,
-          gain: 0,
-          gainPercent: 0,
-          gainInTRY: 0,
-        },
-      ];
+    // Nothing anywhere — empty portfolio (never re-inject mock data)
+    setAssets([]);
+    calculateTotals([], false);
+    setTotalPurchaseValueAtCurrentBuyPrice(0);
+    setLoading(false);
 
-      setAssets(mockAssets);
-      calculateTotals(mockAssets, false);
-      calculateTotalPurchaseValueAtCurrentBuyPrice(mockAssets);
-      saveAssetsToStorage(mockAssets); // Save mock data initially
-      console.log('✅ Loaded mock assets and saved to localStorage');
-      setLoading(false);
-    }
-    
-    // Don't fetch prices automatically on mount
-    // Prices will be fetched only when "Güncel Fiyatlar" button is clicked
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [assetsData, loadingAssets, fixCryptoAssets, calculateAssetGains, assets.length]);
+  }, [assetsData, loadingAssets, fixCryptoAssets, calculateAssetGains]);
 
   // Fix crypto assets when exchange rates are loaded
   useEffect(() => {
@@ -1555,22 +1506,22 @@ export default function PortfolioPage() {
   const confirmDeleteAsset = async () => {
     if (!assetToDelete) return;
 
+    const deletingId = assetToDelete.id;
+
     try {
-      await deleteAssetMutation.mutateAsync(assetToDelete.id);
-      
-      // Update state immediately (optimistic update)
-      const updatedAssets = assets.filter(asset => asset.id !== assetToDelete.id);
-      setAssets(updatedAssets);
-      calculateTotals(updatedAssets, false);
-      calculateTotalPurchaseValueAtCurrentBuyPrice(updatedAssets);
-      
-      // Note: localStorage is already updated by the mutation in api-client
-      // But we'll also update it here to ensure consistency
-      saveAssetsToStorage(updatedAssets);
-      
+      await deleteAssetMutation.mutateAsync(deletingId);
+
+      // Always derive from latest state so the final item can clear to []
+      setAssets((prev) => {
+        const updatedAssets = prev.filter((asset) => asset.id !== deletingId);
+        calculateTotals(updatedAssets, false);
+        calculateTotalPurchaseValueAtCurrentBuyPrice(updatedAssets);
+        saveAssetsToStorage(updatedAssets);
+        return updatedAssets;
+      });
+
       toast.show(t('portfolio.assetDeleted') || 'Asset deleted successfully', 'success');
-      
-      // Close modal
+
       setShowDeleteModal(false);
       setAssetToDelete(null);
     } catch (error: any) {
@@ -1579,7 +1530,66 @@ export default function PortfolioPage() {
         error.message || t('portfolio.errorDeletingAsset') || 'Failed to delete asset',
         'error'
       );
-      // Don't close modal on error, let user try again
+    }
+  };
+
+  const handleExportAssets = () => {
+    try {
+      downloadPortfolioExport(assets);
+      toast.show(t('portfolio.exportSuccess'), 'success');
+    } catch (error) {
+      console.error('Export failed:', error);
+      toast.show(t('portfolio.importError'), 'error');
+    }
+  };
+
+  const handleImportFileSelected = async (event: ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    // Allow re-selecting the same file later
+    event.target.value = '';
+    if (!file) return;
+
+    try {
+      const imported = await readPortfolioFile(file);
+      setPendingImportAssets(imported);
+      setShowImportModal(true);
+    } catch (error: any) {
+      console.error('Import parse failed:', error);
+      const code = error?.message;
+      toast.show(
+        code === 'EMPTY_ASSETS' ? t('portfolio.importEmpty') : t('portfolio.importError'),
+        'error'
+      );
+    }
+  };
+
+  const applyImportedAssets = async (mode: PortfolioImportMode) => {
+    if (!pendingImportAssets) return;
+
+    const nextAssets =
+      mode === 'replace'
+        ? pendingImportAssets
+        : mergePortfolioAssets(assets, pendingImportAssets);
+
+    const withGains = await calculateAssetGains(await fixCryptoAssets(nextAssets));
+    setAssets(withGains);
+    calculateTotals(withGains, false);
+    calculateTotalPurchaseValueAtCurrentBuyPrice(withGains);
+    saveAssetsToStorage(withGains);
+    queryClient.setQueryData(['assets'], { assets: withGains });
+
+    setShowImportModal(false);
+    setPendingImportAssets(null);
+    toast.show(
+      t('portfolio.importSuccess').replace('{count}', String(withGains.length)),
+      'success'
+    );
+
+    // Refresh prices in background when possible
+    try {
+      await updatePrices(withGains);
+    } catch (error) {
+      console.warn('Price refresh after import failed:', error);
     }
   };
 
@@ -1620,6 +1630,115 @@ export default function PortfolioPage() {
     setCryptoSearchQuery('');
     setCryptoSuggestions([]);
     setShowCryptoSuggestions(false);
+  };
+
+  const assetTypeOptions = useMemo(
+    () => [
+      { value: 'stock', label: t('assetType.stock') },
+      { value: 'gold', label: t('assetType.gold') },
+      { value: 'silver', label: t('assetType.silver') },
+      { value: 'currency', label: t('assetType.currency') },
+      { value: 'cash', label: t('assetType.cash') },
+      { value: 'fund', label: t('assetType.fund') },
+      { value: 'crypto', label: t('assetType.crypto') },
+    ],
+    [t]
+  );
+
+  const currencyOptions = useMemo(
+    () => [
+      { value: 'TRY', label: 'TRY' },
+      { value: 'USD', label: 'USD' },
+      { value: 'EUR', label: 'EUR' },
+      { value: 'GBP', label: 'GBP' },
+      { value: 'JPY', label: 'JPY' },
+      { value: 'CHF', label: 'CHF' },
+    ],
+    []
+  );
+
+  const cashOptions = useMemo(
+    () => [
+      { value: 'USD', label: 'USD - US Dollar' },
+      { value: 'EUR', label: 'EUR - Euro' },
+      { value: 'TRY', label: 'TRY - Turkish Lira' },
+    ],
+    []
+  );
+
+  const handleGoldSymbolChange = async (kod: string) => {
+    console.log('🎯 Gold type selected:', kod);
+    setFormData((prev) => ({ ...prev, symbol: kod }));
+    if (!kod) return;
+    try {
+      const details = await getGoldDetails(kod);
+      if (details) {
+        setFormData((prev) => ({
+          ...prev,
+          symbol: details.kod,
+          name: details.mobilAciklama,
+          purchasePrice: details.satisNumeric.toFixed(2),
+          purchaseCurrency: 'TRY',
+        }));
+      }
+    } catch (error) {
+      console.error('❌ Error fetching gold details:', error);
+    }
+  };
+
+  const handleCurrencySymbolChange = async (kod: string) => {
+    console.log('🎯 Currency type selected:', kod);
+    setFormData((prev) => ({ ...prev, symbol: kod }));
+    if (!kod) return;
+    try {
+      const details = await getCurrencyDetails(kod);
+      if (details) {
+        setFormData((prev) => ({
+          ...prev,
+          symbol: details.kod,
+          name: details.aciklama,
+          purchasePrice: details.satisNumeric.toFixed(4),
+          purchaseCurrency: 'TRY',
+        }));
+      }
+    } catch (error) {
+      console.error('❌ Error fetching currency details:', error);
+    }
+  };
+
+  const handleCashSymbolChange = async (kod: string) => {
+    console.log('🎯 Cash currency selected:', kod);
+    setFormData((prev) => ({
+      ...prev,
+      symbol: kod,
+      name: kod === 'USD' ? 'US Dollar' : kod === 'EUR' ? 'Euro' : 'Turkish Lira',
+      purchaseCurrency: 'TRY',
+    }));
+    if (kod === 'TRY') {
+      setFormData((prev) => ({
+        ...prev,
+        symbol: 'TRY',
+        name: 'Turkish Lira',
+        purchasePrice: '1.0000',
+        purchaseCurrency: 'TRY',
+      }));
+      return;
+    }
+    if (!kod) return;
+    try {
+      const details = await getCurrencyDetails(kod);
+      if (details) {
+        setFormData((prev) => ({
+          ...prev,
+          symbol: details.kod,
+          name: details.aciklama,
+          purchasePrice: details.satisNumeric.toFixed(4),
+          purchaseCurrency: 'TRY',
+        }));
+      }
+    } catch (error) {
+      console.error('❌ Error fetching cash currency details:', error);
+    }
   };
 
   const handleQuantityChange = (value: string) => {
@@ -2314,26 +2433,89 @@ export default function PortfolioPage() {
         {/* Assets Table */}
         <div className="bg-white dark:bg-gray-800 rounded-xl shadow-sm overflow-hidden">
           <div className="px-6 pt-6 pb-4 border-b border-gray-200 dark:border-gray-700">
-            <div className="flex items-center justify-between mb-6">
+            <div className="flex items-center justify-between mb-6 gap-3 flex-wrap">
               <h2 className="text-xl font-semibold text-gray-900 dark:text-gray-100">
                 {t('portfolio.assets')}
               </h2>
-              <button
-                onClick={() => {
-                  resetForm();
-                  setShowAddModal(true);
-                  // Clear fund search when opening add modal
-                  setFundSearchQuery('');
-                  setFundSuggestions([]);
-                  setShowFundSuggestions(false);
-                }}
-                className="px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors font-medium flex items-center gap-2 shadow-sm hover:shadow-md mt-2"
-              >
-                <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4v16m8-8H4" />
-                </svg>
-                {t('portfolio.addAsset')}
-              </button>
+              <div className="flex items-center gap-2 flex-wrap">
+                <input
+                  ref={importFileInputRef}
+                  type="file"
+                  accept="application/json,.json"
+                  className="hidden"
+                  onChange={handleImportFileSelected}
+                />
+                <div className="relative" ref={assetsMenuRef}>
+                  <button
+                    type="button"
+                    onClick={() => setShowAssetsMenu((open) => !open)}
+                    className={`h-10 w-10 inline-flex items-center justify-center rounded-lg border transition-colors ${
+                      showAssetsMenu
+                        ? 'border-sky-400 bg-sky-50 text-sky-700 dark:border-sky-500 dark:bg-sky-950/50 dark:text-sky-300'
+                        : 'border-slate-300 dark:border-slate-600 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-700'
+                    }`}
+                    aria-haspopup="menu"
+                    aria-expanded={showAssetsMenu}
+                    aria-label={t('portfolio.assetsMenu') || 'Varlık menüsü'}
+                    title={t('portfolio.assetsMenu') || 'Varlık menüsü'}
+                  >
+                    <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden>
+                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 7h16M4 12h16M4 17h16" />
+                    </svg>
+                  </button>
+                  {showAssetsMenu && (
+                    <div
+                      role="menu"
+                      className="absolute right-0 top-[calc(100%+0.4rem)] z-40 min-w-[12.5rem] rounded-xl border border-slate-200 dark:border-slate-600 bg-white dark:bg-slate-800 shadow-lg shadow-slate-900/10 overflow-hidden animate-fade-in"
+                    >
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={() => {
+                          setShowAssetsMenu(false);
+                          handleExportAssets();
+                        }}
+                        className="w-full flex items-center gap-2.5 px-3.5 py-2.5 text-sm text-left text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700/80 transition-colors"
+                      >
+                        <svg className="w-4 h-4 shrink-0 text-sky-600 dark:text-sky-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 16v2a2 2 0 002 2h12a2 2 0 002-2v-2M7 10l5 5m0 0l5-5m-5 5V4" />
+                        </svg>
+                        {t('portfolio.exportAssets')}
+                      </button>
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={() => {
+                          setShowAssetsMenu(false);
+                          importFileInputRef.current?.click();
+                        }}
+                        className="w-full flex items-center gap-2.5 px-3.5 py-2.5 text-sm text-left text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700/80 transition-colors border-t border-slate-100 dark:border-slate-700"
+                      >
+                        <svg className="w-4 h-4 shrink-0 text-amber-600 dark:text-amber-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 8V6a2 2 0 012-2h12a2 2 0 012 2v2M7 14l5-5m0 0l5 5m-5-5v12" />
+                        </svg>
+                        {t('portfolio.importAssets')}
+                      </button>
+                    </div>
+                  )}
+                </div>
+                <button
+                  onClick={() => {
+                    resetForm();
+                    setShowAddModal(true);
+                    setShowAssetsMenu(false);
+                    setFundSearchQuery('');
+                    setFundSuggestions([]);
+                    setShowFundSuggestions(false);
+                  }}
+                  className="px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors font-medium flex items-center gap-2 shadow-sm hover:shadow-md"
+                >
+                  <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4v16m8-8H4" />
+                  </svg>
+                  {t('portfolio.addAsset')}
+                </button>
+              </div>
             </div>
             
             {/* Search and Sort Controls */}
@@ -2369,16 +2551,17 @@ export default function PortfolioPage() {
                 
                 {/* Sort Controls */}
                 <div className="flex items-center gap-2">
-                  <select
+                  <FormSelect
                     value={sortBy}
-                    onChange={(e) => setSortBy(e.target.value as typeof sortBy)}
-                    className="h-10 px-3 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 bg-white dark:bg-gray-700 text-gray-900 dark:text-gray-100 text-sm"
-                  >
-                    <option value="name">{t('portfolio.sortByName') || 'İsme Göre'}</option>
-                    <option value="gainPercent">{t('portfolio.sortByGain') || 'Kar Oranına Göre'}</option>
-                    <option value="currentValue">{t('portfolio.sortByValue') || 'Değere Göre'}</option>
-                    <option value="type">{t('portfolio.sortByType') || 'Tipe Göre'}</option>
-                  </select>
+                    onChange={(value) => setSortBy(value as typeof sortBy)}
+                    options={[
+                      { value: 'name', label: t('portfolio.sortByName') || 'İsme Göre' },
+                      { value: 'gainPercent', label: t('portfolio.sortByGain') || 'Kar Oranına Göre' },
+                      { value: 'currentValue', label: t('portfolio.sortByValue') || 'Değere Göre' },
+                      { value: 'type', label: t('portfolio.sortByType') || 'Tipe Göre' },
+                    ]}
+                    className="min-w-[11rem]"
+                  />
                   <button
                     onClick={() => setSortOrder(sortOrder === 'asc' ? 'desc' : 'asc')}
                     className="h-10 w-10 border border-gray-300 dark:border-gray-600 rounded-lg hover:bg-gray-100 dark:hover:bg-gray-700 transition-colors flex items-center justify-center"
@@ -2422,6 +2605,9 @@ export default function PortfolioPage() {
                     {t('portfolio.purchasePrice')}
                   </th>
                   <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-300 uppercase tracking-wider">
+                    {t('portfolio.purchaseDate')}
+                  </th>
+                  <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-300 uppercase tracking-wider">
                     {t('portfolio.currentPrice')}
                   </th>
                   <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-300 uppercase tracking-wider">
@@ -2438,7 +2624,7 @@ export default function PortfolioPage() {
               <tbody className="bg-white dark:bg-gray-800 divide-y divide-gray-200 dark:divide-gray-700">
                 {filteredAndSortedAssets.length === 0 ? (
                   <tr>
-                    <td colSpan={8} className="px-6 py-8 text-center text-gray-500 dark:text-gray-400">
+                    <td colSpan={9} className="px-6 py-8 text-center text-gray-500 dark:text-gray-400">
                       {searchQuery ? (
                         <div>
                           <p className="text-lg font-medium mb-2">{t('portfolio.noAssetsFound') || 'Varlık bulunamadı'}</p>
@@ -2521,6 +2707,19 @@ export default function PortfolioPage() {
                           </>
                         );
                       })()}
+                    </td>
+                    <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-900 dark:text-gray-100">
+                      {asset.purchaseDate
+                        ? new Date(
+                            /^\d{4}-\d{2}-\d{2}$/.test(asset.purchaseDate)
+                              ? `${asset.purchaseDate}T00:00:00`
+                              : asset.purchaseDate
+                          ).toLocaleDateString(language === 'tr' ? 'tr-TR' : 'en-US', {
+                            day: 'numeric',
+                            month: 'short',
+                            year: 'numeric',
+                          })
+                        : '—'}
                     </td>
                     <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-900 dark:text-gray-100">
                       {(() => {
@@ -2647,18 +2846,22 @@ export default function PortfolioPage() {
 
       {/* Add Asset Modal */}
       {showAddModal && (
-        <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-[9999] p-4" style={{ position: 'fixed', top: 0, left: 0, right: 0, bottom: 0 }}>
-          <div className="bg-white dark:bg-gray-800 rounded-xl p-6 max-w-md w-full max-h-[90vh] overflow-y-auto modal-content shadow-2xl" style={{ overflowX: 'visible', position: 'relative' }}>
+        <div className="fixed inset-0 asset-modal-backdrop flex items-center justify-center z-[9999] p-4" style={{ position: 'fixed', top: 0, left: 0, right: 0, bottom: 0 }}>
+          <div className="asset-modal rounded-2xl p-6 max-w-md w-full max-h-[90vh] overflow-y-auto modal-content nice-scroll animate-slide-up" style={{ overflowX: 'visible', position: 'relative' }}>
             <div className="flex justify-between items-center mb-6">
-              <h2 className="text-2xl font-bold text-gray-900 dark:text-gray-100">
-                {t('portfolio.addNewAsset')}
-              </h2>
+              <div>
+                <p className="text-xs font-semibold uppercase tracking-[0.14em] text-sky-600 dark:text-sky-400 mb-1">Portfolio</p>
+                <h2 className="text-2xl font-bold text-slate-900 dark:text-slate-50">
+                  {t('portfolio.addNewAsset')}
+                </h2>
+              </div>
               <button
                 onClick={() => {
                   setShowAddModal(false);
                   resetForm();
                 }}
-                className="text-gray-400 dark:text-gray-500 hover:text-gray-600 dark:hover:text-gray-300 text-2xl"
+                className="h-9 w-9 rounded-xl border border-slate-200 dark:border-slate-700 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors text-xl leading-none"
+                aria-label="Close"
               >
                 ×
               </button>
@@ -2669,27 +2872,20 @@ export default function PortfolioPage() {
                 e.preventDefault();
                 handleAddAsset();
               }}
-              className="space-y-6"
+              className="space-y-5"
             >
-              <div className="mb-6">
+              <div>
                 <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
                   {t('portfolio.assetType')}
                 </label>
-                <select
+                <FormSelect
                   value={formData.type}
-                  onChange={(e) => handleAssetTypeChange(e.target.value)}
-                  className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 bg-white dark:bg-gray-700 text-gray-900 dark:text-gray-100"
+                  onChange={handleAssetTypeChange}
+                  options={assetTypeOptions}
+                  placeholder="Varlık Tipi Seçin"
                   required
-                >
-                  <option value="" disabled>Varlık Tipi Seçin</option>
-                  <option value="stock">{t('assetType.stock')}</option>
-                  <option value="gold">{t('assetType.gold')}</option>
-                  <option value="silver">{t('assetType.silver')}</option>
-                  <option value="currency">{t('assetType.currency')}</option>
-                  <option value="cash">{t('assetType.cash')}</option>
-                  <option value="fund">{t('assetType.fund')}</option>
-                  <option value="crypto">{t('assetType.crypto')}</option>
-                </select>
+                  aria-label={t('portfolio.assetType')}
+                />
               </div>
 
               <div className="relative mb-6">
@@ -2761,7 +2957,7 @@ export default function PortfolioPage() {
                       )}
                     </div>
                     {showSymbolSuggestions && symbolSuggestions.length > 0 && (
-                      <div className="absolute z-50 w-full mt-1 bg-white dark:bg-gray-800 border border-gray-300 dark:border-gray-600 rounded-lg shadow-lg max-h-60 overflow-y-auto symbol-suggestion-list">
+                      <div className="absolute z-50 w-full mt-1 bg-white dark:bg-gray-800 border border-gray-300 dark:border-gray-600 rounded-lg shadow-lg max-h-60 overflow-y-auto nice-scroll symbol-suggestion-list">
                         {symbolSuggestions.map((suggestion) => (
                           <button
                             key={suggestion.symbol}
@@ -2831,57 +3027,17 @@ export default function PortfolioPage() {
                         <span className="text-sm text-gray-500 dark:text-gray-400">{t('portfolio.loadingGoldTypes')}</span>
                       </div>
                     ) : (
-                      <select
+                      <FormSelect
                         value={formData.symbol}
-                        onChange={async (e) => {
-                          const kod = e.target.value;
-                          console.log('🎯 Gold type selected:', kod);
-                          
-                          // Update symbol immediately
-                          setFormData((prev) => ({
-                            ...prev,
-                            symbol: kod,
-                          }));
-                          
-                          // Fetch gold details
-                          if (kod) {
-                            try {
-                              const details = await getGoldDetails(kod);
-                              if (details) {
-                                console.log('✅ Gold details received:', details);
-                                setFormData((prev) => ({
-                                  ...prev,
-                                  symbol: details.kod,
-                                  name: details.mobilAciklama,
-                                  purchasePrice: details.satisNumeric.toFixed(2),
-                                  purchaseCurrency: 'TRY', // Gold is always in TRY
-                                }));
-                                console.log('✅ Form updated with gold details:', {
-                                  symbol: details.kod,
-                                  name: details.mobilAciklama,
-                                  price: details.satisNumeric,
-                                });
-                              }
-                            } catch (error) {
-                              console.error('❌ Error fetching gold details:', error);
-                            }
-                          }
-                        }}
-                        className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 bg-white dark:bg-gray-700 text-gray-900 dark:text-gray-100"
-                        style={{ 
-                          maxHeight: '200px',
-                          overflowY: 'auto'
-                        }}
-                        size={goldTypes.length > 8 ? 8 : undefined}
+                        onChange={handleGoldSymbolChange}
+                        options={goldTypes.map((goldType) => ({
+                          value: goldType.kod,
+                          label: goldType.widgetAciklama,
+                        }))}
+                        placeholder={t('portfolio.selectGoldType')}
                         required
-                      >
-                        <option value="">{t('portfolio.selectGoldType')}</option>
-                        {goldTypes.map((goldType) => (
-                          <option key={goldType.kod} value={goldType.kod}>
-                            {goldType.widgetAciklama}
-                          </option>
-                        ))}
-                      </select>
+                        aria-label={t('portfolio.selectGoldType')}
+                      />
                     )}
                   </div>
                 ) : formData.type === 'currency' ? (
@@ -2896,119 +3052,31 @@ export default function PortfolioPage() {
                         <span className="text-sm text-gray-500 dark:text-gray-400">{t('portfolio.loadingCurrencyTypes')}</span>
                       </div>
                     ) : (
-                      <select
+                      <FormSelect
                         value={formData.symbol}
-                        onChange={async (e) => {
-                          const kod = e.target.value;
-                          console.log('🎯 Currency type selected:', kod);
-                          
-                          // Update symbol immediately
-                          setFormData((prev) => ({
-                            ...prev,
-                            symbol: kod,
-                          }));
-                          
-                          // Fetch currency details
-                          if (kod) {
-                            try {
-                              const details = await getCurrencyDetails(kod);
-                              if (details) {
-                                console.log('✅ Currency details received:', details);
-                                setFormData((prev) => ({
-                                  ...prev,
-                                  symbol: details.kod,
-                                  name: details.aciklama,
-                                  purchasePrice: details.satisNumeric.toFixed(4),
-                                  purchaseCurrency: 'TRY', // Currency prices are in TRY
-                                }));
-                                console.log('✅ Form updated with currency details:', {
-                                  symbol: details.kod,
-                                  name: details.aciklama,
-                                  price: details.satisNumeric,
-                                });
-                              }
-                            } catch (error) {
-                              console.error('❌ Error fetching currency details:', error);
-                            }
-                          }
-                        }}
-                        className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 bg-white dark:bg-gray-700 text-gray-900 dark:text-gray-100"
-                        style={{ 
-                          maxHeight: '200px',
-                          overflowY: 'auto'
-                        }}
-                        size={currencyTypes.length > 8 ? 8 : undefined}
+                        onChange={handleCurrencySymbolChange}
+                        options={currencyTypes.map((currencyType) => ({
+                          value: currencyType.kod,
+                          label: currencyType.widgetAciklama,
+                        }))}
+                        placeholder={t('portfolio.selectCurrencyType')}
+                        variant="panel"
+                        panelRows={8}
                         required
-                      >
-                        <option value="">{t('portfolio.selectCurrencyType')}</option>
-                        {currencyTypes.map((currencyType) => (
-                          <option key={currencyType.kod} value={currencyType.kod}>
-                            {currencyType.widgetAciklama}
-                          </option>
-                        ))}
-                      </select>
+                        aria-label={t('portfolio.selectCurrencyType')}
+                      />
                     )}
                   </div>
                 ) : formData.type === 'cash' ? (
                   // Cash symbol dropdown (USD, EUR, TRY)
-                  <select
+                  <FormSelect
                     value={formData.symbol}
-                    onChange={async (e) => {
-                      const kod = e.target.value;
-                      console.log('🎯 Cash currency selected:', kod);
-                      
-                      // Update symbol immediately
-                      setFormData((prev) => ({
-                        ...prev,
-                        symbol: kod,
-                        name: kod === 'USD' ? 'US Dollar' : kod === 'EUR' ? 'Euro' : 'Turkish Lira',
-                        purchaseCurrency: 'TRY', // Cash always uses TRY as purchase currency
-                      }));
-                      
-                      // For TRY, price is always 1.0 (base currency)
-                      if (kod === 'TRY') {
-                        setFormData((prev) => ({
-                          ...prev,
-                          symbol: 'TRY',
-                          name: 'Turkish Lira',
-                          purchasePrice: '1.0000',
-                          purchaseCurrency: 'TRY',
-                        }));
-                        console.log('✅ TRY selected - price set to 1.0');
-                      } else if (kod) {
-                        // Fetch currency details for USD/EUR
-                        // Note: Price will be in TRY (how many TRY for 1 USD/EUR)
-                        try {
-                          const details = await getCurrencyDetails(kod);
-                          if (details) {
-                            console.log('✅ Cash currency details received:', details);
-                            setFormData((prev) => ({
-                              ...prev,
-                              symbol: details.kod,
-                              name: details.aciklama,
-                              purchasePrice: details.satisNumeric.toFixed(4), // Price in TRY
-                              purchaseCurrency: 'TRY', // Always TRY for Cash
-                            }));
-                            console.log('✅ Form updated with cash currency details:', {
-                              symbol: details.kod,
-                              name: details.aciklama,
-                              price: details.satisNumeric,
-                              currency: 'TRY',
-                            });
-                          }
-                        } catch (error) {
-                          console.error('❌ Error fetching cash currency details:', error);
-                        }
-                      }
-                    }}
-                    className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 bg-white dark:bg-gray-700 text-gray-900 dark:text-gray-100"
+                    onChange={handleCashSymbolChange}
+                    options={cashOptions}
+                    placeholder={t('portfolio.selectCurrency')}
                     required
-                  >
-                    <option value="">{t('portfolio.selectCurrency')}</option>
-                    <option value="USD">USD - US Dollar</option>
-                    <option value="EUR">EUR - Euro</option>
-                    <option value="TRY">TRY - Turkish Lira</option>
-                  </select>
+                    aria-label={t('portfolio.selectCurrency')}
+                  />
                 ) : formData.type === 'fund' ? (
                   // Fund symbol dropdown
                   <div className="relative z-50">
@@ -3075,7 +3143,7 @@ export default function PortfolioPage() {
                           required
                         />
                         {showFundSuggestions && fundSuggestions.length > 0 && (
-                          <div className="absolute z-50 w-full mt-1 bg-white dark:bg-gray-800 border border-gray-300 dark:border-gray-600 rounded-lg shadow-lg max-h-60 overflow-y-auto">
+                          <div className="absolute z-50 w-full mt-1 bg-white dark:bg-gray-800 border border-gray-300 dark:border-gray-600 rounded-lg shadow-lg max-h-60 overflow-y-auto nice-scroll">
                             {fundSuggestions.map((fund) => (
                               <div
                                 key={fund.fon_kodu}
@@ -3212,7 +3280,7 @@ export default function PortfolioPage() {
                           required
                         />
                         {showCryptoSuggestions && cryptoSuggestions.length > 0 && (
-                          <div className="absolute z-50 w-full mt-1 bg-white dark:bg-gray-800 border border-gray-300 dark:border-gray-600 rounded-lg shadow-lg max-h-60 overflow-y-auto">
+                          <div className="absolute z-50 w-full mt-1 bg-white dark:bg-gray-800 border border-gray-300 dark:border-gray-600 rounded-lg shadow-lg max-h-60 overflow-y-auto nice-scroll">
                             {cryptoSuggestions.map((crypto) => (
                               <div
                                 key={crypto.symbol}
@@ -3325,7 +3393,7 @@ export default function PortfolioPage() {
                     </span>
                   )}
                 </label>
-                <div className="flex gap-2">
+                <div className="price-row">
                   <input
                     type="number"
                     step="0.01"
@@ -3333,7 +3401,7 @@ export default function PortfolioPage() {
                     onChange={(e) =>
                       setFormData({ ...formData, purchasePrice: e.target.value })
                     }
-                    className={`flex-1 px-3 py-2 border rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 bg-white dark:bg-gray-700 text-gray-900 dark:text-gray-100 ${
+                    className={`min-w-0 flex-1 px-3 py-2 border rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 bg-white dark:bg-gray-700 text-gray-900 dark:text-gray-100 ${
                       formData.type === 'stock' && !formData.purchasePrice && formData.symbol
                         ? 'border-amber-300 dark:border-amber-600'
                         : 'border-gray-300 dark:border-gray-600'
@@ -3341,21 +3409,16 @@ export default function PortfolioPage() {
                     placeholder={formData.type === 'stock' && !formData.purchasePrice && formData.symbol ? t('portfolio.enterPriceManually') : "0.00"}
                     required
                   />
-                  <select
+                  <FormSelect
                     value={formData.purchaseCurrency}
-                    onChange={(e) =>
-                      setFormData({ ...formData, purchaseCurrency: e.target.value })
+                    onChange={(purchaseCurrency) =>
+                      setFormData({ ...formData, purchaseCurrency })
                     }
-                    className="px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 bg-white dark:bg-gray-700 text-gray-900 dark:text-gray-100"
+                    options={currencyOptions}
+                    className="form-select--compact"
                     required
-                  >
-                    <option value="TRY">TRY</option>
-                    <option value="USD">USD</option>
-                    <option value="EUR">EUR</option>
-                    <option value="GBP">GBP</option>
-                    <option value="JPY">JPY</option>
-                    <option value="CHF">CHF</option>
-                  </select>
+                    aria-label={t('portfolio.purchaseCurrency') || 'Currency'}
+                  />
                 </div>
                 {formData.type === 'stock' && !formData.purchasePrice && formData.symbol && (
                   <p className="mt-1 text-xs text-amber-600 dark:text-amber-400 flex items-center gap-1">
@@ -3371,31 +3434,28 @@ export default function PortfolioPage() {
                 <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
                   {t('portfolio.purchaseDate')}
                 </label>
-                <input
-                  type="date"
+                <FormDateField
                   value={formData.purchaseDate}
-                  onChange={(e) =>
-                    setFormData({ ...formData, purchaseDate: e.target.value })
-                  }
-                  className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 bg-white dark:bg-gray-700 text-gray-900 dark:text-gray-100"
+                  onChange={(purchaseDate) => setFormData({ ...formData, purchaseDate })}
                   required
+                  locale={language === 'tr' ? 'tr-TR' : 'en-US'}
                 />
               </div>
 
-              <div className="flex gap-3 pt-6">
+              <div className="flex gap-3 pt-4 asset-modal-actions">
                 <button
                   type="button"
                   onClick={() => {
                     setShowAddModal(false);
                     resetForm();
                   }}
-                  className="flex-1 px-4 py-2 border border-gray-300 dark:border-gray-600 text-gray-700 dark:text-gray-300 rounded-lg hover:bg-gray-50 dark:hover:bg-gray-700 transition-colors"
+                  className="flex-1 px-4 py-2.5 rounded-xl btn-ghost transition-colors"
                 >
                   {t('portfolio.cancel')}
                 </button>
                 <button
                   type="submit"
-                  className="flex-1 px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors"
+                  className="flex-1 px-4 py-2.5 rounded-xl btn-primary transition-all"
                 >
                   {t('portfolio.addAsset')}
                 </button>
@@ -3407,19 +3467,23 @@ export default function PortfolioPage() {
 
       {/* Edit Asset Modal */}
       {showEditModal && editingAsset && (
-        <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-[9999] p-4" style={{ position: 'fixed', top: 0, left: 0, right: 0, bottom: 0 }}>
-          <div className="bg-white dark:bg-gray-800 rounded-xl p-6 max-w-md w-full max-h-[90vh] overflow-y-auto modal-content shadow-2xl" style={{ overflowX: 'visible', position: 'relative' }}>
+        <div className="fixed inset-0 asset-modal-backdrop flex items-center justify-center z-[9999] p-4" style={{ position: 'fixed', top: 0, left: 0, right: 0, bottom: 0 }}>
+          <div className="asset-modal rounded-2xl p-6 max-w-md w-full max-h-[90vh] overflow-y-auto modal-content nice-scroll animate-slide-up" style={{ overflowX: 'visible', position: 'relative' }}>
             <div className="flex justify-between items-center mb-6">
-              <h2 className="text-2xl font-bold text-gray-900 dark:text-gray-100">
-                {t('portfolio.editAssetTitle')}
-              </h2>
+              <div>
+                <p className="text-xs font-semibold uppercase tracking-[0.14em] text-sky-600 dark:text-sky-400 mb-1">Portfolio</p>
+                <h2 className="text-2xl font-bold text-slate-900 dark:text-slate-50">
+                  {t('portfolio.editAssetTitle')}
+                </h2>
+              </div>
               <button
                 onClick={() => {
                   setShowEditModal(false);
                   setEditingAsset(null);
                   resetForm();
                 }}
-                className="text-gray-400 dark:text-gray-500 hover:text-gray-600 dark:hover:text-gray-300 text-2xl"
+                className="h-9 w-9 rounded-xl border border-slate-200 dark:border-slate-700 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors text-xl leading-none"
+                aria-label="Close"
               >
                 ×
               </button>
@@ -3430,30 +3494,23 @@ export default function PortfolioPage() {
                 e.preventDefault();
                 handleUpdateAsset();
               }}
-              className="space-y-6"
+              className="space-y-5"
             >
-              <div className="mb-6">
+              <div>
                 <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
                   {t('portfolio.assetType')}
                 </label>
-                <select
+                <FormSelect
                   value={formData.type}
-                  onChange={(e) => handleAssetTypeChange(e.target.value)}
-                  className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 bg-white dark:bg-gray-700 text-gray-900 dark:text-gray-100"
+                  onChange={handleAssetTypeChange}
+                  options={assetTypeOptions}
+                  placeholder="Varlık Tipi Seçin"
                   required
-                >
-                  <option value="" disabled>Varlık Tipi Seçin</option>
-                  <option value="stock">{t('assetType.stock')}</option>
-                  <option value="gold">{t('assetType.gold')}</option>
-                  <option value="silver">{t('assetType.silver')}</option>
-                  <option value="currency">{t('assetType.currency')}</option>
-                  <option value="cash">{t('assetType.cash')}</option>
-                  <option value="fund">{t('assetType.fund')}</option>
-                  <option value="crypto">{t('assetType.crypto')}</option>
-                </select>
+                  aria-label={t('portfolio.assetType')}
+                />
               </div>
 
-              <div className="mb-6">
+              <div className="relative mb-6">
                 <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
                   {t('portfolio.symbol')}
                 </label>
@@ -3469,57 +3526,17 @@ export default function PortfolioPage() {
                         <span className="text-sm text-gray-500 dark:text-gray-400">{t('portfolio.loadingGoldTypes')}</span>
                       </div>
                     ) : (
-                      <select
+                      <FormSelect
                         value={formData.symbol}
-                        onChange={async (e) => {
-                          const kod = e.target.value;
-                          console.log('🎯 Gold type selected (edit):', kod);
-                          
-                          // Update symbol immediately
-                          setFormData((prev) => ({
-                            ...prev,
-                            symbol: kod,
-                          }));
-                          
-                          // Fetch gold details
-                          if (kod) {
-                            try {
-                              const details = await getGoldDetails(kod);
-                              if (details) {
-                                console.log('✅ Gold details received (edit):', details);
-                                setFormData((prev) => ({
-                                  ...prev,
-                                  symbol: details.kod,
-                                  name: details.mobilAciklama,
-                                  purchasePrice: details.satisNumeric.toFixed(2),
-                                  purchaseCurrency: 'TRY', // Gold is always in TRY
-                                }));
-                                console.log('✅ Form updated with gold details (edit):', {
-                                  symbol: details.kod,
-                                  name: details.mobilAciklama,
-                                  price: details.satisNumeric,
-                                });
-                              }
-                            } catch (error) {
-                              console.error('❌ Error fetching gold details (edit):', error);
-                            }
-                          }
-                        }}
-                        className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 bg-white dark:bg-gray-700 text-gray-900 dark:text-gray-100"
-                        style={{ 
-                          maxHeight: '200px',
-                          overflowY: 'auto'
-                        }}
-                        size={goldTypes.length > 8 ? 8 : undefined}
+                        onChange={handleGoldSymbolChange}
+                        options={goldTypes.map((goldType) => ({
+                          value: goldType.kod,
+                          label: goldType.widgetAciklama,
+                        }))}
+                        placeholder={t('portfolio.selectGoldType')}
                         required
-                      >
-                        <option value="">{t('portfolio.selectGoldType')}</option>
-                        {goldTypes.map((goldType) => (
-                          <option key={goldType.kod} value={goldType.kod}>
-                            {goldType.widgetAciklama}
-                          </option>
-                        ))}
-                      </select>
+                        aria-label={t('portfolio.selectGoldType')}
+                      />
                     )}
                   </div>
                 ) : formData.type === 'currency' ? (
@@ -3534,119 +3551,31 @@ export default function PortfolioPage() {
                         <span className="text-sm text-gray-500 dark:text-gray-400">{t('portfolio.loadingCurrencyTypes')}</span>
                       </div>
                     ) : (
-                      <select
+                      <FormSelect
                         value={formData.symbol}
-                        onChange={async (e) => {
-                          const kod = e.target.value;
-                          console.log('🎯 Currency type selected (edit):', kod);
-                          
-                          // Update symbol immediately
-                          setFormData((prev) => ({
-                            ...prev,
-                            symbol: kod,
-                          }));
-                          
-                          // Fetch currency details
-                          if (kod) {
-                            try {
-                              const details = await getCurrencyDetails(kod);
-                              if (details) {
-                                console.log('✅ Currency details received (edit):', details);
-                                setFormData((prev) => ({
-                                  ...prev,
-                                  symbol: details.kod,
-                                  name: details.aciklama,
-                                  purchasePrice: details.satisNumeric.toFixed(4),
-                                  purchaseCurrency: 'TRY', // Currency prices are in TRY
-                                }));
-                                console.log('✅ Form updated with currency details (edit):', {
-                                  symbol: details.kod,
-                                  name: details.aciklama,
-                                  price: details.satisNumeric,
-                                });
-                              }
-                            } catch (error) {
-                              console.error('❌ Error fetching currency details (edit):', error);
-                            }
-                          }
-                        }}
-                        className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 bg-white dark:bg-gray-700 text-gray-900 dark:text-gray-100"
-                        style={{ 
-                          maxHeight: '200px',
-                          overflowY: 'auto'
-                        }}
-                        size={currencyTypes.length > 8 ? 8 : undefined}
+                        onChange={handleCurrencySymbolChange}
+                        options={currencyTypes.map((currencyType) => ({
+                          value: currencyType.kod,
+                          label: currencyType.widgetAciklama,
+                        }))}
+                        placeholder={t('portfolio.selectCurrencyType')}
+                        variant="panel"
+                        panelRows={8}
                         required
-                      >
-                        <option value="">{t('portfolio.selectCurrencyType')}</option>
-                        {currencyTypes.map((currencyType) => (
-                          <option key={currencyType.kod} value={currencyType.kod}>
-                            {currencyType.widgetAciklama}
-                          </option>
-                        ))}
-                      </select>
+                        aria-label={t('portfolio.selectCurrencyType')}
+                      />
                     )}
                   </div>
                 ) : formData.type === 'cash' ? (
                   // Cash symbol dropdown (USD, EUR, TRY)
-                  <select
+                  <FormSelect
                     value={formData.symbol}
-                    onChange={async (e) => {
-                      const kod = e.target.value;
-                      console.log('🎯 Cash currency selected (edit):', kod);
-                      
-                      // Update symbol immediately
-                      setFormData((prev) => ({
-                        ...prev,
-                        symbol: kod,
-                        name: kod === 'USD' ? 'US Dollar' : kod === 'EUR' ? 'Euro' : 'Turkish Lira',
-                        purchaseCurrency: 'TRY', // Cash always uses TRY as purchase currency
-                      }));
-                      
-                      // For TRY, price is always 1.0 (base currency)
-                      if (kod === 'TRY') {
-                        setFormData((prev) => ({
-                          ...prev,
-                          symbol: 'TRY',
-                          name: 'Turkish Lira',
-                          purchasePrice: '1.0000',
-                          purchaseCurrency: 'TRY',
-                        }));
-                        console.log('✅ TRY selected (edit) - price set to 1.0');
-                      } else if (kod) {
-                        // Fetch currency details for USD/EUR
-                        // Note: Price will be in TRY (how many TRY for 1 USD/EUR)
-                        try {
-                          const details = await getCurrencyDetails(kod);
-                          if (details) {
-                            console.log('✅ Cash currency details received (edit):', details);
-                            setFormData((prev) => ({
-                              ...prev,
-                              symbol: details.kod,
-                              name: details.aciklama,
-                              purchasePrice: details.satisNumeric.toFixed(4), // Price in TRY
-                              purchaseCurrency: 'TRY', // Always TRY for Cash
-                            }));
-                            console.log('✅ Form updated with cash currency details (edit):', {
-                              symbol: details.kod,
-                              name: details.aciklama,
-                              price: details.satisNumeric,
-                              currency: 'TRY',
-                            });
-                          }
-                        } catch (error) {
-                          console.error('❌ Error fetching cash currency details (edit):', error);
-                        }
-                      }
-                    }}
-                    className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 bg-white dark:bg-gray-700 text-gray-900 dark:text-gray-100"
+                    onChange={handleCashSymbolChange}
+                    options={cashOptions}
+                    placeholder={t('portfolio.selectCurrency')}
                     required
-                  >
-                    <option value="">{t('portfolio.selectCurrency')}</option>
-                    <option value="USD">USD - US Dollar</option>
-                    <option value="EUR">EUR - Euro</option>
-                    <option value="TRY">TRY - Turkish Lira</option>
-                  </select>
+                    aria-label={t('portfolio.selectCurrency')}
+                  />
                 ) : formData.type === 'fund' ? (
                   // Fund symbol dropdown
                   <div className="relative z-50">
@@ -3713,7 +3642,7 @@ export default function PortfolioPage() {
                           required
                         />
                         {showFundSuggestions && fundSuggestions.length > 0 && (
-                          <div className="absolute z-50 w-full mt-1 bg-white dark:bg-gray-800 border border-gray-300 dark:border-gray-600 rounded-lg shadow-lg max-h-60 overflow-y-auto">
+                          <div className="absolute z-50 w-full mt-1 bg-white dark:bg-gray-800 border border-gray-300 dark:border-gray-600 rounded-lg shadow-lg max-h-60 overflow-y-auto nice-scroll">
                             {fundSuggestions.map((fund) => (
                               <div
                                 key={fund.fon_kodu}
@@ -3836,7 +3765,7 @@ export default function PortfolioPage() {
                 <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
                   {t('portfolio.purchasePriceTry')}
                 </label>
-                <div className="flex gap-2">
+                <div className="price-row">
                   <input
                     type="number"
                     step="0.01"
@@ -3844,25 +3773,20 @@ export default function PortfolioPage() {
                     onChange={(e) =>
                       setFormData({ ...formData, purchasePrice: e.target.value })
                     }
-                    className="flex-1 px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 bg-white dark:bg-gray-700 text-gray-900 dark:text-gray-100"
+                    className="min-w-0 flex-1 px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 bg-white dark:bg-gray-700 text-gray-900 dark:text-gray-100"
                     placeholder="0.00"
                     required
                   />
-                  <select
+                  <FormSelect
                     value={formData.purchaseCurrency}
-                    onChange={(e) =>
-                      setFormData({ ...formData, purchaseCurrency: e.target.value })
+                    onChange={(purchaseCurrency) =>
+                      setFormData({ ...formData, purchaseCurrency })
                     }
-                    className="px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 bg-white dark:bg-gray-700 text-gray-900 dark:text-gray-100"
+                    options={currencyOptions}
+                    className="form-select--compact"
                     required
-                  >
-                    <option value="TRY">TRY</option>
-                    <option value="USD">USD</option>
-                    <option value="EUR">EUR</option>
-                    <option value="GBP">GBP</option>
-                    <option value="JPY">JPY</option>
-                    <option value="CHF">CHF</option>
-                  </select>
+                    aria-label={t('portfolio.purchaseCurrency') || 'Currency'}
+                  />
                 </div>
               </div>
 
@@ -3870,18 +3794,15 @@ export default function PortfolioPage() {
                 <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
                   {t('portfolio.purchaseDate')}
                 </label>
-                <input
-                  type="date"
+                <FormDateField
                   value={formData.purchaseDate}
-                  onChange={(e) =>
-                    setFormData({ ...formData, purchaseDate: e.target.value })
-                  }
-                  className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 bg-white dark:bg-gray-700 text-gray-900 dark:text-gray-100"
+                  onChange={(purchaseDate) => setFormData({ ...formData, purchaseDate })}
                   required
+                  locale={language === 'tr' ? 'tr-TR' : 'en-US'}
                 />
               </div>
 
-              <div className="flex gap-3 pt-6">
+              <div className="flex gap-3 pt-4 asset-modal-actions">
                 <button
                   type="button"
                   onClick={() => {
@@ -3889,18 +3810,71 @@ export default function PortfolioPage() {
                     setEditingAsset(null);
                     resetForm();
                   }}
-                  className="flex-1 px-4 py-2 border border-gray-300 dark:border-gray-600 text-gray-700 dark:text-gray-300 rounded-lg hover:bg-gray-50 dark:hover:bg-gray-700 transition-colors"
+                  className="flex-1 px-4 py-2.5 rounded-xl btn-ghost transition-colors"
                 >
                   {t('portfolio.cancel')}
                 </button>
                 <button
                   type="submit"
-                  className="flex-1 px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors"
+                  className="flex-1 px-4 py-2.5 rounded-xl btn-primary transition-all"
                 >
                   {t('portfolio.updateAsset')}
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* Import Mode Modal */}
+      {showImportModal && pendingImportAssets && (
+        <div className="fixed inset-0 asset-modal-backdrop flex items-center justify-center z-[9999] p-4">
+          <div className="asset-modal rounded-2xl p-6 max-w-md w-full animate-slide-up">
+            <h2 className="text-xl font-bold text-slate-900 dark:text-slate-50 mb-2">
+              {t('portfolio.importModeTitle')}
+            </h2>
+            <p className="text-sm text-slate-600 dark:text-slate-300 mb-2">
+              {t('portfolio.importModeDesc')}
+            </p>
+            <p className="text-sm font-medium text-sky-700 dark:text-sky-300 mb-5">
+              {pendingImportAssets.length} {t('portfolio.assets').toLowerCase()}
+            </p>
+            <div className="space-y-3 mb-5">
+              <button
+                type="button"
+                onClick={() => applyImportedAssets('replace')}
+                className="w-full text-left rounded-xl border border-sky-200 dark:border-slate-600 bg-sky-50/80 dark:bg-slate-800/80 px-4 py-3 hover:border-sky-400 transition-colors"
+              >
+                <div className="font-semibold text-slate-900 dark:text-white">
+                  {t('portfolio.importReplace')}
+                </div>
+                <div className="text-xs text-slate-500 dark:text-slate-400 mt-1">
+                  {t('portfolio.importReplaceConfirm')}
+                </div>
+              </button>
+              <button
+                type="button"
+                onClick={() => applyImportedAssets('merge')}
+                className="w-full text-left rounded-xl border border-slate-200 dark:border-slate-600 bg-white/70 dark:bg-slate-900/50 px-4 py-3 hover:border-amber-400 transition-colors"
+              >
+                <div className="font-semibold text-slate-900 dark:text-white">
+                  {t('portfolio.importMerge')}
+                </div>
+                <div className="text-xs text-slate-500 dark:text-slate-400 mt-1">
+                  {t('portfolio.importMergeConfirm')}
+                </div>
+              </button>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                setShowImportModal(false);
+                setPendingImportAssets(null);
+              }}
+              className="w-full px-4 py-2.5 rounded-xl btn-ghost transition-colors"
+            >
+              {t('portfolio.cancel')}
+            </button>
           </div>
         </div>
       )}

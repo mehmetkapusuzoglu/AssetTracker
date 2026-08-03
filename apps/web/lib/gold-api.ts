@@ -59,7 +59,13 @@ export async function getGoldTypes(): Promise<GoldType[]> {
 
     const data = await response.json();
     console.log('✅ Gold types received:', data);
-    return data.goldTypes || [];
+    const goldTypes: GoldType[] = data.goldTypes || [];
+    // Drop blank rows from upstream (missing code/label)
+    return goldTypes.filter((item) => {
+      const kod = String(item?.kod ?? '').trim();
+      const label = String(item?.widgetAciklama || item?.mobilAciklama || '').trim();
+      return Boolean(kod && label);
+    });
   } catch (error: any) {
     console.error(`❌ Error fetching gold types:`, {
       error: error.message,

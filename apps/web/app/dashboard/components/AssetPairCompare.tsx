@@ -11,7 +11,7 @@ import {
   Legend,
   ResponsiveContainer,
 } from 'recharts';
-import { ComparableAsset, getTypeMeta } from '../types';
+import { ComparableAsset, getTypeMeta, getAssetDisplayLabel, getAssetSecondaryLabel } from '../types';
 
 interface AssetPairCompareProps {
   t: (key: string) => string;
@@ -45,7 +45,7 @@ export function AssetPairCompare({ t, formatCurrency, assets }: AssetPairCompare
       Object.entries(map).reduce((s, [k, v]) => s.replaceAll(`{${k}}`, v), t(key));
 
     const a = {
-      symbol: left.symbol,
+      symbol: getAssetDisplayLabel(left),
       cost: formatCurrency(left.purchaseValueTRY, 'TRY'),
       ret: fmtRet(left.gainPercent),
       gain: formatCurrency(left.gainInTRY, 'TRY'),
@@ -54,7 +54,7 @@ export function AssetPairCompare({ t, formatCurrency, assets }: AssetPairCompare
       costNum: left.purchaseValueTRY,
     };
     const b = {
-      symbol: right.symbol,
+      symbol: getAssetDisplayLabel(right),
       cost: formatCurrency(right.purchaseValueTRY, 'TRY'),
       ret: fmtRet(right.gainPercent),
       gain: formatCurrency(right.gainInTRY, 'TRY'),
@@ -144,19 +144,30 @@ export function AssetPairCompare({ t, formatCurrency, assets }: AssetPairCompare
 
   const bothSelected = !!(left && right && left.id !== right.id);
 
+  const leftLabel = left ? getAssetDisplayLabel(left) : '';
+  const rightLabel = right ? getAssetDisplayLabel(right) : '';
+
   const chartData = useMemo(() => {
     if (!bothSelected || !left || !right) return [];
+    const a = getAssetDisplayLabel(left);
+    const b = getAssetDisplayLabel(right);
     return [
       {
         metric: t('dashboard.pairMetricReturn'),
-        [left.symbol]: Number(left.gainPercent.toFixed(2)),
-        [right.symbol]: Number(right.gainPercent.toFixed(2)),
+        [a]: Number(left.gainPercent.toFixed(2)),
+        [b]: Number(right.gainPercent.toFixed(2)),
+        unit: '%',
+      },
+      {
+        metric: t('dashboard.pairMetricDailyAvg'),
+        [a]: Number(left.avgDailyReturnPercent.toFixed(3)),
+        [b]: Number(right.avgDailyReturnPercent.toFixed(3)),
         unit: '%',
       },
       {
         metric: t('dashboard.pairMetricWeight'),
-        [left.symbol]: Number(left.portfolioWeightPercent.toFixed(2)),
-        [right.symbol]: Number(right.portfolioWeightPercent.toFixed(2)),
+        [a]: Number(left.portfolioWeightPercent.toFixed(2)),
+        [b]: Number(right.portfolioWeightPercent.toFixed(2)),
         unit: '%',
       },
     ];
@@ -164,21 +175,23 @@ export function AssetPairCompare({ t, formatCurrency, assets }: AssetPairCompare
 
   const valueChartData = useMemo(() => {
     if (!bothSelected || !left || !right) return [];
+    const a = getAssetDisplayLabel(left);
+    const b = getAssetDisplayLabel(right);
     return [
       {
         metric: t('dashboard.purchaseCost'),
-        [left.symbol]: left.purchaseValueTRY,
-        [right.symbol]: right.purchaseValueTRY,
+        [a]: left.purchaseValueTRY,
+        [b]: right.purchaseValueTRY,
       },
       {
         metric: t('dashboard.currentValueLabel'),
-        [left.symbol]: left.currentValueTRY,
-        [right.symbol]: right.currentValueTRY,
+        [a]: left.currentValueTRY,
+        [b]: right.currentValueTRY,
       },
       {
         metric: t('dashboard.pairMetricGain'),
-        [left.symbol]: left.gainInTRY,
-        [right.symbol]: right.gainInTRY,
+        [a]: left.gainInTRY,
+        [b]: right.gainInTRY,
       },
     ];
   }, [bothSelected, left, right, t]);
@@ -223,9 +236,15 @@ export function AssetPairCompare({ t, formatCurrency, assets }: AssetPairCompare
           <div className="min-w-0">
             <div className="flex items-center gap-2">
               <span>{meta.icon}</span>
-              <span className="font-semibold text-slate-900 dark:text-white truncate">{asset.symbol}</span>
+              <span className="font-semibold text-slate-900 dark:text-white truncate">
+                {getAssetDisplayLabel(asset)}
+              </span>
             </div>
-            <div className="text-xs text-slate-500 dark:text-slate-400 truncate mt-0.5">{asset.name}</div>
+            {getAssetSecondaryLabel(asset) ? (
+              <div className="text-xs text-slate-500 dark:text-slate-400 truncate mt-0.5">
+                {getAssetSecondaryLabel(asset)}
+              </div>
+            ) : null}
             <div className="text-xs text-slate-400 mt-1">{t(meta.labelKey) || asset.type}</div>
           </div>
           {winnerReturn && (
@@ -244,6 +263,23 @@ export function AssetPairCompare({ t, formatCurrency, assets }: AssetPairCompare
             >
               {asset.gainPercent >= 0 ? '+' : ''}
               {asset.gainPercent.toFixed(2)}%
+            </dd>
+          </div>
+          <div className="flex justify-between gap-3">
+            <dt className="text-slate-500">{t('dashboard.pairMetricDailyAvg')}</dt>
+            <dd
+              className={`font-mono font-semibold ${
+                asset.avgDailyReturnPercent >= 0
+                  ? 'text-emerald-600 dark:text-emerald-400'
+                  : 'text-rose-600 dark:text-rose-400'
+              }`}
+            >
+              {asset.avgDailyReturnPercent >= 0 ? '+' : ''}
+              {asset.avgDailyReturnPercent.toFixed(3)}%
+              <span className="ml-1 text-[10px] font-normal text-slate-400">
+                /{asset.holdingDays}
+                {t('dashboard.daysShort')}
+              </span>
             </dd>
           </div>
           <div className="flex justify-between gap-3">
@@ -318,7 +354,7 @@ export function AssetPairCompare({ t, formatCurrency, assets }: AssetPairCompare
               <option value="">{t('dashboard.pairSelectPlaceholder')}</option>
               {assets.map((a) => (
                 <option key={a.id} value={a.id} disabled={a.id === rightId}>
-                  {a.symbol} — {a.name}
+                  {getAssetDisplayLabel(a)}
                 </option>
               ))}
             </select>
@@ -340,7 +376,7 @@ export function AssetPairCompare({ t, formatCurrency, assets }: AssetPairCompare
               <option value="">{t('dashboard.pairSelectPlaceholder')}</option>
               {assets.map((a) => (
                 <option key={a.id} value={a.id} disabled={a.id === leftId}>
-                  {a.symbol} — {a.name}
+                  {getAssetDisplayLabel(a)}
                 </option>
               ))}
             </select>
@@ -393,8 +429,8 @@ export function AssetPairCompare({ t, formatCurrency, assets }: AssetPairCompare
                     formatter={(value) => [`${Number(value).toFixed(2)}%`, '']}
                   />
                   <Legend />
-                  <Bar dataKey={left.symbol} fill={leftMeta?.color || '#0284c7'} radius={[4, 4, 0, 0]} />
-                  <Bar dataKey={right.symbol} fill={rightMeta?.color || '#d97706'} radius={[4, 4, 0, 0]} />
+                  <Bar dataKey={leftLabel} fill={leftMeta?.color || '#0284c7'} radius={[4, 4, 0, 0]} />
+                  <Bar dataKey={rightLabel} fill={rightMeta?.color || '#d97706'} radius={[4, 4, 0, 0]} />
                 </BarChart>
               </ResponsiveContainer>
             </div>
@@ -417,8 +453,8 @@ export function AssetPairCompare({ t, formatCurrency, assets }: AssetPairCompare
                     formatter={(value) => [formatCurrency(Number(value ?? 0), 'TRY'), '']}
                   />
                   <Legend />
-                  <Bar dataKey={left.symbol} fill={leftMeta?.color || '#0284c7'} radius={[4, 4, 0, 0]} />
-                  <Bar dataKey={right.symbol} fill={rightMeta?.color || '#d97706'} radius={[4, 4, 0, 0]} />
+                  <Bar dataKey={leftLabel} fill={leftMeta?.color || '#0284c7'} radius={[4, 4, 0, 0]} />
+                  <Bar dataKey={rightLabel} fill={rightMeta?.color || '#d97706'} radius={[4, 4, 0, 0]} />
                 </BarChart>
               </ResponsiveContainer>
             </div>

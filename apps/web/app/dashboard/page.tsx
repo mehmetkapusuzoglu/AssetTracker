@@ -18,9 +18,13 @@ import {
   CostVsCurrentRow,
   ConcentrationInfo,
   AgeBucket,
-  DUEL_PAIRS,
   ComparableAsset,
+  DUEL_PAIRS,
+  getAssetDisplayLabel,
+  getHoldingDays,
+  getAvgDailyReturnPercent,
 } from './types';
+import { buildPortfolioAiInsight } from './buildAiInsight';
 
 export default function DashboardPage() {
   const { t, language } = useI18n();
@@ -360,6 +364,8 @@ export default function DashboardPage() {
           currentValueTRY,
           gainInTRY,
           gainPercent,
+          holdingDays: getHoldingDays(asset.purchaseDate),
+          avgDailyReturnPercent: getAvgDailyReturnPercent(gainPercent, asset.purchaseDate),
           portfolioWeightPercent: totalCurrent > 0 ? (currentValueTRY / totalCurrent) * 100 : 0,
         };
       }).sort((a, b) => a.symbol.localeCompare(b.symbol))
@@ -763,7 +769,7 @@ export default function DashboardPage() {
 
     if (concentration?.level === 'high' && concentration.largestAsset) {
       return t('dashboard.heroInsightConcentrated')
-        .replace('{symbol}', concentration.largestAsset.symbol)
+        .replace('{symbol}', getAssetDisplayLabel(concentration.largestAsset))
         .replace('{weight}', concentration.largestAsset.percent.toFixed(1))
         .replace('{gain}', `${totalGainPercent >= 0 ? '+' : '-'}${gainAbs}`);
     }
@@ -789,7 +795,26 @@ export default function DashboardPage() {
     formatCurrency,
   ]);
 
+  const aiInsight = useMemo(
+    () =>
+      buildPortfolioAiInsight(
+        comparableAssets,
+        concentration,
+        totalGainPercent,
+        t,
+        formatCurrency
+      ),
+    [comparableAssets, concentration, totalGainPercent, t, formatCurrency]
+  );
+
   const gainLabel = `${isPositive ? '+' : ''}${formatCurrency(Math.abs(totalGain), 'TRY')} (${isPositive ? '+' : ''}${totalGainPercent.toFixed(2)}%)`;
+
+  // Hero count-up must use the selected-currency amount (totals are stored in TRY)
+  const displayTotalValue = convertFromTRY(totalValue, selectedCurrency);
+  const displaySparkline = sparkline.map((p) => ({
+    ...p,
+    value: convertFromTRY(p.value, selectedCurrency),
+  }));
 
   return (
     <div className="min-h-screen bg-[radial-gradient(ellipse_at_top,_var(--tw-gradient-stops))] from-sky-50 via-slate-50 to-amber-50/40 dark:from-slate-950 dark:via-slate-900 dark:to-slate-950 transition-colors">
@@ -800,12 +825,13 @@ export default function DashboardPage() {
           subtitle={t('dashboard.heroSubtitle')}
           totalValueLabel={t('dashboard.totalPortfolioValue')}
           formattedValue={formatCurrency(totalValue, 'TRY')}
-          numericValue={totalValue}
+          numericValue={displayTotalValue}
+          currencyCode={selectedCurrency}
           isPositive={isPositive}
           gainLabel={gainLabel}
           insight={heroInsight}
           loading={loading}
-          sparkline={sparkline}
+          sparkline={displaySparkline}
           empty={!loading && !hasAssets}
           emptyTitle={t('dashboard.emptyTitle')}
           emptyDesc={t('dashboard.emptyDesc')}
@@ -866,7 +892,7 @@ export default function DashboardPage() {
           comparableAssets={comparableAssets}
         />
 
-        {/* Insight footer */}
+        {/* Insight footer — driven by the user's own holdings */}
         <section className="relative overflow-hidden rounded-2xl border border-sky-200/70 dark:border-slate-700 mb-8">
           <div className="absolute inset-0 bg-gradient-to-r from-sky-600/10 via-amber-400/10 to-transparent dark:from-sky-500/20 dark:via-amber-500/10" />
           <div className="relative p-6 md:p-8 flex items-start gap-4">
@@ -878,13 +904,13 @@ export default function DashboardPage() {
                 {t('dashboard.aiInsights')}
               </h2>
               <h3 className="font-medium text-slate-800 dark:text-slate-100 mb-1">
-                {t('dashboard.goldOffsetsCurrency')}
+                {aiInsight.title}
               </h3>
               <p className="text-sm text-slate-600 dark:text-slate-300 leading-relaxed max-w-3xl">
-                {t('dashboard.goldOffsetsCurrencyDesc')}
+                {aiInsight.body}
               </p>
               <div className="mt-3 text-xs font-medium text-slate-500 dark:text-slate-400">
-                {t('dashboard.confidence')}: 85%
+                {t('dashboard.confidence')}: {aiInsight.confidence}%
               </div>
             </div>
           </div>

@@ -81,8 +81,34 @@ export interface ComparableAsset {
   currentValueTRY: number;
   gainInTRY: number;
   gainPercent: number;
+  /** Total return % divided by holding days (min 1 day) */
+  avgDailyReturnPercent: number;
+  holdingDays: number;
   portfolioWeightPercent: number;
 }
+
+export function getHoldingDays(purchaseDate: string, now: Date = new Date()): number {
+  if (!purchaseDate) return 1;
+  const raw = /^\d{4}-\d{2}-\d{2}$/.test(purchaseDate)
+    ? `${purchaseDate}T00:00:00`
+    : purchaseDate;
+  const start = new Date(raw);
+  if (Number.isNaN(start.getTime())) return 1;
+  const ms = now.getTime() - start.getTime();
+  if (ms < 0) return 1;
+  return Math.max(1, Math.floor(ms / 86_400_000) + 1);
+}
+
+export function getAvgDailyReturnPercent(gainPercent: number, purchaseDate: string): number {
+  return gainPercent / getHoldingDays(purchaseDate);
+}
+
+export interface PortfolioAiInsight {
+  title: string;
+  body: string;
+  confidence: number;
+}
+
 
 /** Ocean / gold finance palette + per-type identity */
 export const ASSET_TYPE_META: Record<
@@ -119,4 +145,49 @@ export function getTypeMeta(type: string) {
       icon: '●',
     }
   );
+}
+
+type AssetLabelSource = { type?: string; symbol: string; name: string };
+
+/**
+ * Human-readable primary label for dashboard copy.
+ * Gold/silver (and other opaque short codes) prefer the full name over ticker-like symbols (e.g. "C" → "Çeyrek Altın").
+ */
+export function getAssetDisplayLabel(asset: AssetLabelSource): string {
+  const type = (asset.type || '').toLowerCase();
+  const name = (asset.name || '').trim();
+  const symbol = (asset.symbol || '').trim();
+
+  if ((type === 'gold' || type === 'silver') && name) {
+    return name;
+  }
+
+  // Very short codes are unreadable without the name
+  if (symbol.length <= 2 && name && name.toLowerCase() !== symbol.toLowerCase()) {
+    return name;
+  }
+
+  return symbol || name || '—';
+}
+
+/** Optional secondary line under the display label (skip cryptic gold codes). */
+export function getAssetSecondaryLabel(asset: AssetLabelSource): string | null {
+  const primary = getAssetDisplayLabel(asset);
+  const name = (asset.name || '').trim();
+  const symbol = (asset.symbol || '').trim();
+  const type = (asset.type || '').toLowerCase();
+
+  if (type === 'gold' || type === 'silver') {
+    return null;
+  }
+
+  if (primary === symbol && name && name !== symbol) {
+    return name;
+  }
+
+  if (primary === name && symbol && symbol !== name && symbol.length > 2) {
+    return symbol;
+  }
+
+  return null;
 }
