@@ -11,31 +11,28 @@ interface CurrencyContextType {
 
 const CurrencyContext = createContext<CurrencyContextType | undefined>(undefined);
 
-export function CurrencyProvider({ children }: { children: React.ReactNode }) {
-  // Initialize currency from localStorage or default to TRY
-  const getInitialCurrency = (): Currency => {
-    if (typeof window === 'undefined') {
-      return 'TRY'; // SSR fallback
-    }
-    
-    // Check localStorage first
-    const savedCurrency = localStorage.getItem('currency') as Currency;
-    if (savedCurrency === 'TRY' || savedCurrency === 'USD' || savedCurrency === 'EUR') {
-      return savedCurrency;
-    }
-    
-    // Default to TRY
-    return 'TRY';
-  };
+function isValidCurrency(value: string | null): value is Currency {
+  return value === 'TRY' || value === 'USD' || value === 'EUR';
+}
 
-  const [currency, setCurrencyState] = useState<Currency>(getInitialCurrency);
+export function CurrencyProvider({ children }: { children: React.ReactNode }) {
+  // Always start with TRY so server HTML and the first client render match (avoids hydration errors).
+  const [currency, setCurrencyState] = useState<Currency>('TRY');
+  const [hydrated, setHydrated] = useState(false);
 
   useEffect(() => {
-    // Save to localStorage when currency changes
-    if (typeof window !== 'undefined') {
-      localStorage.setItem('currency', currency);
+    const saved = localStorage.getItem('currency');
+    if (isValidCurrency(saved)) {
+      setCurrencyState(saved);
     }
-  }, [currency]);
+    setHydrated(true);
+  }, []);
+
+  useEffect(() => {
+    // Don't persist the SSR default before we've read localStorage
+    if (!hydrated) return;
+    localStorage.setItem('currency', currency);
+  }, [currency, hydrated]);
 
   const setCurrency = (newCurrency: Currency) => {
     setCurrencyState(newCurrency);

@@ -819,7 +819,7 @@ export default function DashboardPage() {
   return (
     <div className="min-h-screen bg-[radial-gradient(ellipse_at_top,_var(--tw-gradient-stops))] from-sky-50 via-slate-50 to-amber-50/40 dark:from-slate-950 dark:via-slate-900 dark:to-slate-950 transition-colors">
       <Navigation />
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
+      <div className="max-w-[96rem] mx-auto px-4 sm:px-6 lg:px-8 py-8">
         <PortfolioHero
           title={t('dashboard.title')}
           subtitle={t('dashboard.heroSubtitle')}

@@ -2264,7 +2264,7 @@ export default function PortfolioPage() {
     return (
       <div className="min-h-screen bg-gray-50 dark:bg-gray-900 transition-colors">
         <Navigation />
-        <div className="max-w-7xl mx-auto p-8">
+        <div className="max-w-[96rem] mx-auto px-4 sm:px-6 lg:px-8 py-8">
           <div className="animate-pulse">
             <div className="h-8 bg-gray-200 dark:bg-gray-700 rounded w-48 mb-8"></div>
             <div className="h-64 bg-gray-200 dark:bg-gray-700 rounded"></div>
@@ -2277,7 +2277,7 @@ export default function PortfolioPage() {
   return (
     <div className="min-h-screen bg-gray-50 dark:bg-gray-900 transition-colors">
       <Navigation />
-      <div className="max-w-7xl mx-auto p-8">
+      <div className="max-w-[96rem] mx-auto px-4 sm:px-6 lg:px-8 py-8">
         {/* Header */}
         <div className="flex justify-between items-center mb-8">
           <h1 className="text-3xl font-bold text-gray-900 dark:text-gray-100">
@@ -2588,35 +2588,35 @@ export default function PortfolioPage() {
               )}
             </div>
           </div>
-          <div className="overflow-x-auto">
-            <table className="w-full">
+          <div className="overflow-x-auto assets-table-scroll nice-scroll">
+            <table className="assets-table w-full">
               <thead className="bg-gray-50 dark:bg-gray-700">
                 <tr>
-                  <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-300 uppercase tracking-wider">
+                  <th className="text-left text-xs font-medium text-gray-500 dark:text-gray-300 uppercase">
                     {t('portfolio.assetType') || 'Varlık Tipi'}
                   </th>
-                  <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-300 uppercase tracking-wider">
+                  <th className="text-left text-xs font-medium text-gray-500 dark:text-gray-300 uppercase">
                     {t('portfolio.asset')}
                   </th>
-                  <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-300 uppercase tracking-wider">
+                  <th className="text-left text-xs font-medium text-gray-500 dark:text-gray-300 uppercase">
                     {t('portfolio.quantity')}
                   </th>
-                  <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-300 uppercase tracking-wider">
+                  <th className="text-left text-xs font-medium text-gray-500 dark:text-gray-300 uppercase">
                     {t('portfolio.purchasePrice')}
                   </th>
-                  <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-300 uppercase tracking-wider">
+                  <th className="text-left text-xs font-medium text-gray-500 dark:text-gray-300 uppercase">
                     {t('portfolio.purchaseDate')}
                   </th>
-                  <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-300 uppercase tracking-wider">
+                  <th className="text-left text-xs font-medium text-gray-500 dark:text-gray-300 uppercase">
                     {t('portfolio.currentPrice')}
                   </th>
-                  <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-300 uppercase tracking-wider">
+                  <th className="text-left text-xs font-medium text-gray-500 dark:text-gray-300 uppercase">
                     {t('portfolio.currentValue')}
                   </th>
-                  <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-300 uppercase tracking-wider">
+                  <th className="text-left text-xs font-medium text-gray-500 dark:text-gray-300 uppercase">
                     {t('portfolio.gainLoss')}
                   </th>
-                  <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-300 uppercase tracking-wider">
+                  <th className="text-left text-xs font-medium text-gray-500 dark:text-gray-300 uppercase">
                     {t('portfolio.actions')}
                   </th>
                 </tr>
@@ -2624,7 +2624,7 @@ export default function PortfolioPage() {
               <tbody className="bg-white dark:bg-gray-800 divide-y divide-gray-200 dark:divide-gray-700">
                 {filteredAndSortedAssets.length === 0 ? (
                   <tr>
-                    <td colSpan={9} className="px-6 py-8 text-center text-gray-500 dark:text-gray-400">
+                    <td colSpan={9} className="py-8 text-center text-gray-500 dark:text-gray-400">
                       {searchQuery ? (
                         <div>
                           <p className="text-lg font-medium mb-2">{t('portfolio.noAssetsFound') || 'Varlık bulunamadı'}</p>
@@ -2649,32 +2649,32 @@ export default function PortfolioPage() {
                 ) : (
                   filteredAndSortedAssets.map((asset) => (
                   <tr key={asset.id} className="hover:bg-gray-50 dark:hover:bg-gray-700 transition-colors">
-                    <td className="px-6 py-4 whitespace-nowrap">
+                    <td className="whitespace-nowrap">
                       <span
-                        className={`inline-flex items-center justify-center px-4 py-2 text-xs font-bold rounded-lg whitespace-nowrap transition-all duration-200 ${
+                        className={`inline-flex items-center justify-center px-2.5 py-1 text-xs font-bold rounded-md whitespace-nowrap transition-all duration-200 ${
                           asset.type.toLowerCase() === 'stock' 
-                            ? 'bg-blue-500 text-white border-2 border-blue-400 shadow-lg shadow-blue-500/40 hover:shadow-blue-500/60'
+                            ? 'bg-blue-500 text-white border border-blue-400 shadow-md shadow-blue-500/30'
                             : asset.type.toLowerCase() === 'gold'
-                            ? 'bg-yellow-500 text-white border-2 border-yellow-400 shadow-lg shadow-yellow-500/40 hover:shadow-yellow-500/60'
+                            ? 'bg-yellow-500 text-white border border-yellow-400 shadow-md shadow-yellow-500/30'
                             : asset.type.toLowerCase() === 'currency'
-                            ? 'bg-green-500 text-white border-2 border-green-400 shadow-lg shadow-green-500/40 hover:shadow-green-500/60'
+                            ? 'bg-green-500 text-white border border-green-400 shadow-md shadow-green-500/30'
                             : asset.type.toLowerCase() === 'cash'
-                            ? 'bg-indigo-500 text-white border-2 border-indigo-300 shadow-lg shadow-indigo-500/50 hover:shadow-indigo-500/70'
+                            ? 'bg-indigo-500 text-white border border-indigo-300 shadow-md shadow-indigo-500/30'
                             : asset.type.toLowerCase() === 'silver'
-                            ? 'bg-slate-500 text-white border-2 border-slate-400 shadow-lg shadow-slate-500/40 hover:shadow-slate-500/60'
+                            ? 'bg-slate-500 text-white border border-slate-400 shadow-md shadow-slate-500/30'
                             : asset.type.toLowerCase() === 'fund'
-                            ? 'bg-purple-500 text-white border-2 border-purple-400 shadow-lg shadow-purple-500/40 hover:shadow-purple-500/60'
+                            ? 'bg-purple-500 text-white border border-purple-400 shadow-md shadow-purple-500/30'
                             : asset.type.toLowerCase() === 'crypto'
-                            ? 'bg-orange-500 text-white border-2 border-orange-400 shadow-lg shadow-orange-500/40 hover:shadow-orange-500/60'
-                            : 'bg-gray-500 text-white border-2 border-gray-400 shadow-lg shadow-gray-500/40 hover:shadow-gray-500/60'
+                            ? 'bg-orange-500 text-white border border-orange-400 shadow-md shadow-orange-500/30'
+                            : 'bg-gray-500 text-white border border-gray-400 shadow-md shadow-gray-500/30'
                         }`}
                       >
                         {getAssetTypeLabel(asset.type)}
                       </span>
                     </td>
-                    <td className="px-6 py-4 whitespace-nowrap">
-                      <div className="flex flex-col">
-                        <div className="text-sm font-medium text-gray-900 dark:text-gray-100">
+                    <td className="assets-table-name">
+                      <div className="flex flex-col min-w-0">
+                        <div className="name-line text-sm font-medium text-gray-900 dark:text-gray-100" title={asset.name}>
                           {asset.name}
                         </div>
                         <div className="text-xs text-gray-500 dark:text-gray-400">
@@ -2682,10 +2682,10 @@ export default function PortfolioPage() {
                         </div>
                       </div>
                     </td>
-                    <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-900 dark:text-gray-100">
+                    <td className="whitespace-nowrap text-sm text-gray-900 dark:text-gray-100">
                       {asset.quantity.toLocaleString()}
                     </td>
-                    <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-900 dark:text-gray-100">
+                    <td className="whitespace-nowrap text-sm text-gray-900 dark:text-gray-100">
                       {(() => {
                         // For crypto, always use USD
                         const displayCurrency = asset.type.toLowerCase() === 'crypto' ? 'USD' : asset.purchaseCurrency;
@@ -2708,7 +2708,7 @@ export default function PortfolioPage() {
                         );
                       })()}
                     </td>
-                    <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-900 dark:text-gray-100">
+                    <td className="whitespace-nowrap text-sm text-gray-900 dark:text-gray-100">
                       {asset.purchaseDate
                         ? new Date(
                             /^\d{4}-\d{2}-\d{2}$/.test(asset.purchaseDate)
@@ -2721,7 +2721,7 @@ export default function PortfolioPage() {
                           })
                         : '—'}
                     </td>
-                    <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-900 dark:text-gray-100">
+                    <td className="whitespace-nowrap text-sm text-gray-900 dark:text-gray-100">
                       {(() => {
                         // For crypto, always use USD
                         const displayCurrency = asset.type.toLowerCase() === 'crypto' ? 'USD' : (asset.currentCurrency || asset.purchaseCurrency);
@@ -2744,7 +2744,7 @@ export default function PortfolioPage() {
                         );
                       })()}
                     </td>
-                    <td className="px-6 py-4 whitespace-nowrap text-sm font-medium text-gray-900 dark:text-gray-100">
+                    <td className="whitespace-nowrap text-sm font-medium text-gray-900 dark:text-gray-100">
                       {(() => {
                         // For crypto, always use USD
                         const displayCurrency = asset.type.toLowerCase() === 'crypto' ? 'USD' : (asset.currentCurrency || asset.purchaseCurrency);
@@ -2764,7 +2764,7 @@ export default function PortfolioPage() {
                         );
                       })()}
                     </td>
-                    <td className="px-6 py-4 whitespace-nowrap">
+                    <td className="whitespace-nowrap">
                       <div
                         className={`text-sm font-medium ${
                           asset.gain >= 0 ? 'text-green-600 dark:text-green-400' : 'text-red-600 dark:text-red-400'
@@ -2793,7 +2793,7 @@ export default function PortfolioPage() {
                         </div>
                       )}
                     </td>
-                    <td className="px-6 py-4 whitespace-nowrap text-sm font-medium">
+                    <td className="whitespace-nowrap text-sm font-medium">
                       <div className="flex items-center gap-2">
                         <button
                           onClick={() => handleEditAsset(asset)}
