@@ -19,6 +19,7 @@ import { useAssets, useCreateAsset, useUpdateAsset, useDeleteAsset, Asset } from
 import { useToast } from '@/lib/toast';
 import { validateAssetForm, getValidationErrorMessage, AssetFormData } from '@/lib/validation';
 import { FormSelect } from '@/components/ui/FormSelect';
+import { FormNumberField } from '@/components/ui/FormNumberField';
 import { FormDateField } from '@/components/ui/FormDateField';
 import {
   downloadPortfolioExport,
@@ -56,7 +57,7 @@ export default function PortfolioPage() {
   const [editingAsset, setEditingAsset] = useState<Asset | null>(null);
   const [formErrors, setFormErrors] = useState<Record<string, string>>({});
   const [searchQuery, setSearchQuery] = useState('');
-  const [sortBy, setSortBy] = useState<'name' | 'gainPercent' | 'currentValue' | 'type'>('name');
+  const [sortBy, setSortBy] = useState<'name' | 'gainPercent' | 'currentValue' | 'type' | 'purchaseDate'>('name');
   const [sortOrder, setSortOrder] = useState<'asc' | 'desc'>('asc');
   const [pendingImportAssets, setPendingImportAssets] = useState<Asset[] | null>(null);
   const [showImportModal, setShowImportModal] = useState(false);
@@ -2218,6 +2219,24 @@ export default function PortfolioPage() {
         case 'type':
           comparison = a.type.localeCompare(b.type);
           break;
+        case 'purchaseDate': {
+          const dateA = a.purchaseDate
+            ? new Date(
+                /^\d{4}-\d{2}-\d{2}$/.test(a.purchaseDate)
+                  ? `${a.purchaseDate}T00:00:00`
+                  : a.purchaseDate
+              ).getTime()
+            : 0;
+          const dateB = b.purchaseDate
+            ? new Date(
+                /^\d{4}-\d{2}-\d{2}$/.test(b.purchaseDate)
+                  ? `${b.purchaseDate}T00:00:00`
+                  : b.purchaseDate
+              ).getTime()
+            : 0;
+          comparison = (Number.isFinite(dateA) ? dateA : 0) - (Number.isFinite(dateB) ? dateB : 0);
+          break;
+        }
         default:
           comparison = 0;
       }
@@ -2559,6 +2578,7 @@ export default function PortfolioPage() {
                       { value: 'gainPercent', label: t('portfolio.sortByGain') || 'Kar Oranına Göre' },
                       { value: 'currentValue', label: t('portfolio.sortByValue') || 'Değere Göre' },
                       { value: 'type', label: t('portfolio.sortByType') || 'Tipe Göre' },
+                      { value: 'purchaseDate', label: t('portfolio.sortByDate') || 'Tarihe Göre' },
                     ]}
                     className="min-w-[11rem]"
                   />
@@ -3372,15 +3392,14 @@ export default function PortfolioPage() {
                 <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
                   {t('portfolio.quantity')}
                 </label>
-                <input
-                  type="number"
+                <FormNumberField
                   step="any"
-                  min="0"
+                  min={0}
                   value={formData.quantity}
-                  onChange={(e) => handleQuantityChange(e.target.value)}
-                  className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 bg-white dark:bg-gray-700 text-gray-900 dark:text-gray-100"
+                  onChange={handleQuantityChange}
                   placeholder="0.00"
                   required
+                  aria-label={t('portfolio.quantity')}
                 />
               </div>
 
@@ -3394,20 +3413,17 @@ export default function PortfolioPage() {
                   )}
                 </label>
                 <div className="price-row">
-                  <input
-                    type="number"
-                    step="0.01"
+                  <FormNumberField
+                    step={0.01}
+                    min={0}
                     value={formData.purchasePrice}
-                    onChange={(e) =>
-                      setFormData({ ...formData, purchasePrice: e.target.value })
+                    onChange={(purchasePrice) =>
+                      setFormData({ ...formData, purchasePrice })
                     }
-                    className={`min-w-0 flex-1 px-3 py-2 border rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 bg-white dark:bg-gray-700 text-gray-900 dark:text-gray-100 ${
-                      formData.type === 'stock' && !formData.purchasePrice && formData.symbol
-                        ? 'border-amber-300 dark:border-amber-600'
-                        : 'border-gray-300 dark:border-gray-600'
-                    }`}
+                    warn={Boolean(formData.type === 'stock' && !formData.purchasePrice && formData.symbol)}
                     placeholder={formData.type === 'stock' && !formData.purchasePrice && formData.symbol ? t('portfolio.enterPriceManually') : "0.00"}
                     required
+                    aria-label={t('portfolio.purchasePriceTry')}
                   />
                   <FormSelect
                     value={formData.purchaseCurrency}
@@ -3749,15 +3765,14 @@ export default function PortfolioPage() {
                 <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
                   {t('portfolio.quantity')}
                 </label>
-                <input
-                  type="number"
+                <FormNumberField
                   step="any"
-                  min="0"
+                  min={0}
                   value={formData.quantity}
-                  onChange={(e) => handleQuantityChange(e.target.value)}
-                  className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 bg-white dark:bg-gray-700 text-gray-900 dark:text-gray-100"
+                  onChange={handleQuantityChange}
                   placeholder="0.00"
                   required
+                  aria-label={t('portfolio.quantity')}
                 />
               </div>
 
@@ -3766,16 +3781,16 @@ export default function PortfolioPage() {
                   {t('portfolio.purchasePriceTry')}
                 </label>
                 <div className="price-row">
-                  <input
-                    type="number"
-                    step="0.01"
+                  <FormNumberField
+                    step={0.01}
+                    min={0}
                     value={formData.purchasePrice}
-                    onChange={(e) =>
-                      setFormData({ ...formData, purchasePrice: e.target.value })
+                    onChange={(purchasePrice) =>
+                      setFormData({ ...formData, purchasePrice })
                     }
-                    className="min-w-0 flex-1 px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 bg-white dark:bg-gray-700 text-gray-900 dark:text-gray-100"
                     placeholder="0.00"
                     required
+                    aria-label={t('portfolio.purchasePriceTry')}
                   />
                   <FormSelect
                     value={formData.purchaseCurrency}

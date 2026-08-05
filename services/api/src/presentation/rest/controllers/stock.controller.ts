@@ -49,7 +49,6 @@ export class StockController {
         
         // Filter stocks based on query
         // Note: Since this is /api/bist-stocks, all stocks should already be BIST stocks
-        const queryLower = query.toLowerCase();
         const filtered = allStocks.filter((stock: any) => {
           // Optional: Double-check it's a BIST stock (but should already be)
           const isBIST = !stock.exchange || stock.exchange === 'BIST' || stock.mic_code === 'XIST';
@@ -58,10 +57,28 @@ export class StockController {
             return false;
           }
           
-          // Filter by query
-          const symbol = (stock.symbol || '').toLowerCase();
-          const name = (stock.name || '').toLowerCase();
-          return symbol.includes(queryLower) || name.includes(queryLower);
+          // Filter by query (symbol + company name, TR-normalized)
+          const normalize = (value: string) =>
+            String(value || '')
+              .toLocaleLowerCase('tr-TR')
+              .normalize('NFD')
+              .replace(/[\u0300-\u036f]/g, '')
+              .replace(/ı/g, 'i')
+              .replace(/ğ/g, 'g')
+              .replace(/ü/g, 'u')
+              .replace(/ş/g, 's')
+              .replace(/ö/g, 'o')
+              .replace(/ç/g, 'c')
+              .trim();
+
+          const queryNorm = normalize(query);
+          const symbol = normalize(stock.symbol || '');
+          const name = normalize(stock.name || '');
+          return (
+            symbol.includes(queryNorm) ||
+            name.includes(queryNorm) ||
+            name.split(/\s+/).some((w) => w.includes(queryNorm))
+          );
         });
 
         console.log(`📊 Filtered stocks count: ${filtered.length}`);

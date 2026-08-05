@@ -30,6 +30,35 @@ export interface StockDetails {
   message?: string;
 }
 
+/** Normalize for TR-aware matching (İ/I/ı and other diacritics). */
+function normalizeSearchText(value: string): string {
+  return String(value || '')
+    .toLocaleLowerCase('tr-TR')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/ı/g, 'i')
+    .replace(/ğ/g, 'g')
+    .replace(/ü/g, 'u')
+    .replace(/ş/g, 's')
+    .replace(/ö/g, 'o')
+    .replace(/ç/g, 'c')
+    .trim();
+}
+
+function scoreStockMatch(symbol: string, name: string, query: string): number {
+  if (!query) return 0;
+  if (symbol === query) return 100;
+  if (symbol.startsWith(query)) return 90;
+  if (name.startsWith(query)) return 80;
+  if (symbol.includes(query)) return 70;
+  if (name.includes(query)) return 60;
+  // Multi-word company names: match any word prefix (e.g. "aselsan" in "ASELSAN ELEKTRONIK...")
+  const words = name.split(/\s+/);
+  if (words.some((w) => w.startsWith(query))) return 75;
+  if (words.some((w) => w.includes(query))) return 55;
+  return 0;
+}
+
 export async function searchStockSymbols(query: string): Promise<StockSymbol[]> {
   if (!query || query.length < 1) {
     return [];
@@ -62,27 +91,37 @@ export async function searchStockSymbols(query: string): Promise<StockSymbol[]> 
 
     console.log(`📊 Total stocks from BIST API: ${allStocks.length}`);
 
-    const queryLower = query.toLowerCase();
-    const filtered = allStocks.filter((stock: any) => {
-      const isBIST = !stock.exchange || stock.exchange === 'BIST' || stock.mic_code === 'XIST';
-      if (!isBIST && stock.exchange) {
-        return false;
-      }
+    const queryNorm = normalizeSearchText(query);
+    const filtered = allStocks
+      .filter((stock: any) => {
+        const isBIST = !stock.exchange || stock.exchange === 'BIST' || stock.mic_code === 'XIST';
+        if (!isBIST && stock.exchange) {
+          return false;
+        }
 
-      const symbol = (stock.symbol || '').toLowerCase();
-      const name = (stock.name || '').toLowerCase();
-      return symbol.includes(queryLower) || name.includes(queryLower);
-    });
+        const symbol = normalizeSearchText(stock.symbol || '');
+        const name = normalizeSearchText(stock.name || '');
+        return scoreStockMatch(symbol, name, queryNorm) > 0;
+      })
+      .map((stock: any) => ({
+        symbol: stock.symbol || '',
+        name: stock.name || '',
+        currency: stock.currency || 'TRY',
+        exchange: stock.exchange || 'BIST',
+        country: stock.country || 'Turkey',
+      }))
+      .sort((a: StockSymbol, b: StockSymbol) => {
+        const scoreDiff =
+          scoreStockMatch(normalizeSearchText(b.symbol), normalizeSearchText(b.name), queryNorm) -
+          scoreStockMatch(normalizeSearchText(a.symbol), normalizeSearchText(a.name), queryNorm);
+        if (scoreDiff !== 0) return scoreDiff;
+        return a.symbol.localeCompare(b.symbol, 'tr');
+      })
+      .slice(0, 25);
 
     console.log(`📊 Filtered stocks count: ${filtered.length}`);
 
-    return filtered.map((stock: any) => ({
-      symbol: stock.symbol || '',
-      name: stock.name || '',
-      currency: stock.currency || 'TRY',
-      exchange: stock.exchange || 'BIST',
-      country: stock.country || 'Turkey',
-    }));
+    return filtered;
   } catch (error: any) {
     console.error(`❌ Error searching stocks:`, {
       error: error.message,

@@ -770,6 +770,10 @@ export default function DashboardPage() {
     if (concentration?.level === 'high' && concentration.largestAsset) {
       return t('dashboard.heroInsightConcentrated')
         .replace('{symbol}', getAssetDisplayLabel(concentration.largestAsset))
+        .replace(
+          '{type}',
+          t(`assetType.${concentration.largestAsset.type}`) || concentration.largestAsset.type
+        )
         .replace('{weight}', concentration.largestAsset.percent.toFixed(1))
         .replace('{gain}', `${totalGainPercent >= 0 ? '+' : '-'}${gainAbs}`);
     }
