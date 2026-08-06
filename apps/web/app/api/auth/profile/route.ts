@@ -65,11 +65,12 @@ export async function GET(req: NextRequest) {
         lastPriceRefreshAt: null,
         priceRefreshCount: null,
       };
-      return NextResponse.json({ profile });
+      return NextResponse.json({ profile, exists: false });
     }
 
     return NextResponse.json({
       profile: serialize(decoded.uid, snap.data() as Record<string, unknown>),
+      exists: true,
     });
   } catch (error: unknown) {
     const message = error instanceof Error ? error.message : 'Failed to load profile';
@@ -147,6 +148,7 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({
         profile: serialize(decoded.uid, profileData as Record<string, unknown>),
         created: true,
+        exists: true,
       });
     }
 
@@ -158,6 +160,15 @@ export async function POST(req: NextRequest) {
       email: decoded.email || existing.email || '',
       updatedAt: now,
     };
+    // Allow membership plan role to be applied while still pending (signup race / correction)
+    if (
+      !isAdminClaim &&
+      requestedRole &&
+      String(existing.status || '') === 'pending' &&
+      String(existing.role || '') !== 'admin'
+    ) {
+      patch.role = requestedRole;
+    }
     if (lastPriceRefreshAt !== undefined) {
       patch.lastPriceRefreshAt = lastPriceRefreshAt;
     }
@@ -169,6 +180,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({
       profile: serialize(decoded.uid, updated),
       created: false,
+      exists: true,
     });
   } catch (error: unknown) {
     const message = error instanceof Error ? error.message : 'Failed to save profile';

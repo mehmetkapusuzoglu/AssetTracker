@@ -90,7 +90,7 @@ function mapProfile(uid: string, data: Record<string, unknown>): UserProfile {
   };
 }
 
-async function loadProfileViaApi(user: User): Promise<UserProfile | null> {
+async function loadProfileViaApi(user: User): Promise<{ profile: UserProfile; exists: boolean } | null> {
   try {
     const token = await user.getIdToken();
     const res = await fetch('/api/auth/profile', {
@@ -98,7 +98,11 @@ async function loadProfileViaApi(user: User): Promise<UserProfile | null> {
     });
     if (!res.ok) return null;
     const data = await res.json();
-    return (data.profile as UserProfile) || null;
+    if (!data?.profile) return null;
+    return {
+      profile: data.profile as UserProfile,
+      exists: data.exists !== false,
+    };
   } catch {
     return null;
   }
@@ -148,6 +152,9 @@ async function buildFallbackProfile(user: User): Promise<UserProfile> {
   };
 }
 
+/** Set during signup so onAuthStateChanged race does not create a default `user` role first. */
+let pendingSignupRole: UserRole | null = null;
+
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const configured = isFirebaseConfigured();
   const [user, setUser] = useState<User | null>(null);
@@ -176,10 +183,29 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
       setLoading(true);
       try {
-        // Prefer Admin API (works even when client Firestore rules deny reads/writes)
-        let nextProfile =
-          (await upsertProfileViaApi(nextUser)) ||
-          (await loadProfileViaApi(nextUser)) ||
+        const signupRole = pendingSignupRole;
+        let nextProfile: UserProfile | null = null;
+
+        if (signupRole) {
+          // Registration: always persist chosen plan role (wins against race)
+          nextProfile = await upsertProfileViaApi(
+            nextUser,
+            nextUser.displayName || '',
+            signupRole
+          );
+        } else {
+          const loaded = await loadProfileViaApi(nextUser);
+          if (loaded?.exists) {
+            nextProfile = loaded.profile;
+          } else {
+            // Returning session / first login without a doc: create default member profile
+            nextProfile = await upsertProfileViaApi(nextUser);
+          }
+        }
+
+        nextProfile =
+          nextProfile ||
+          (await loadProfileViaApi(nextUser))?.profile ||
           (await buildFallbackProfile(nextUser));
         setProfile(nextProfile);
         setLoading(false);
@@ -224,15 +250,21 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     async (email: string, password: string, displayName: string, planId: MembershipPlanId = 'standard') => {
       if (!isFirebaseConfigured()) throw new Error(CONFIG_ERROR);
       const auth = getFirebaseAuth();
-      const cred = await createUserWithEmailAndPassword(auth, email.trim(), password);
-      const name = displayName.trim();
-      if (name) {
-        await updateProfile(cred.user, { displayName: name });
-      }
       const role = roleFromPlanId(planId);
-      const profile = await upsertProfileViaApi(cred.user, name, role);
-      if (!profile) {
-        throw new Error('Failed to save user profile');
+      pendingSignupRole = role;
+      try {
+        const cred = await createUserWithEmailAndPassword(auth, email.trim(), password);
+        const name = displayName.trim();
+        if (name) {
+          await updateProfile(cred.user, { displayName: name });
+        }
+        const profile = await upsertProfileViaApi(cred.user, name, role);
+        if (!profile) {
+          throw new Error('Failed to save user profile');
+        }
+        setProfile(profile);
+      } finally {
+        pendingSignupRole = null;
       }
     },
     []
