@@ -58,10 +58,16 @@ export default function PlansPage() {
         data = {};
       }
       if (!res.ok) {
+        const looksLikeHtml =
+          /^\s*</.test(raw || '') ||
+          /<\/?html[\s>]/i.test(raw || '') ||
+          /Internal Server Error/i.test(raw || '');
         const detail =
           typeof data?.error === 'string' && data.error.trim()
             ? data.error
-            : raw?.slice(0, 180) || `${t('plans.changeError')} (HTTP ${res.status})`;
+            : looksLikeHtml
+              ? `${t('plans.changeError')} (HTTP ${res.status})`
+              : raw?.slice(0, 180) || `${t('plans.changeError')} (HTTP ${res.status})`;
         throw new Error(detail);
       }
       toast.show(t('plans.changeSuccess'), 'success');

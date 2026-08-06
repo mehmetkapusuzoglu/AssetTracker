@@ -1,5 +1,3 @@
-import nodemailer from 'nodemailer';
-
 const DEFAULT_ADMIN_INBOX = 'assettrackerinfo@gmail.com';
 
 export function getMembershipNotifyTo(): string {
@@ -13,13 +11,14 @@ export function isSmtpConfigured(): boolean {
   );
 }
 
-function createTransport() {
+async function createTransport() {
+  const nodemailer = (await import('nodemailer')).default;
   const user = process.env.SMTP_USER?.trim();
   // Gmail App Passwords are often copied with spaces; SMTP rejects those.
   const pass = process.env.SMTP_PASS?.replace(/\s+/g, '').trim();
   if (!user || !pass) {
     throw new Error(
-      'SMTP is not configured. Set SMTP_USER and SMTP_PASS (Gmail App Password) in .env.local.'
+      'SMTP is not configured. Set SMTP_USER and SMTP_PASS (Gmail App Password) in Vercel env / .env.local.'
     );
   }
 
@@ -46,16 +45,21 @@ export async function sendMail(options: {
   html?: string;
   replyTo?: string;
 }): Promise<void> {
-  const transporter = createTransport();
-  const fromUser = process.env.SMTP_USER!.trim();
-  const fromName = process.env.SMTP_FROM_NAME?.trim() || 'Asset Tracker';
+  try {
+    const transporter = await createTransport();
+    const fromUser = process.env.SMTP_USER!.trim();
+    const fromName = process.env.SMTP_FROM_NAME?.trim() || 'Asset Tracker';
 
-  await transporter.sendMail({
-    from: `"${fromName}" <${fromUser}>`,
-    to: options.to,
-    replyTo: options.replyTo,
-    subject: options.subject,
-    text: options.text,
-    html: options.html || options.text.replace(/\n/g, '<br/>'),
-  });
+    await transporter.sendMail({
+      from: `"${fromName}" <${fromUser}>`,
+      to: options.to,
+      replyTo: options.replyTo,
+      subject: options.subject,
+      text: options.text,
+      html: options.html || options.text.replace(/\n/g, '<br/>'),
+    });
+  } catch (error: unknown) {
+    const message = error instanceof Error ? error.message : String(error);
+    throw new Error(`SMTP send failed: ${message}`);
+  }
 }

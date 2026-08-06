@@ -1,10 +1,4 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { getAdminAuth, getAdminDb, USERS_COLLECTION } from '@/lib/firebase/admin';
-import {
-  getMembershipNotifyTo,
-  isSmtpConfigured,
-  sendMail,
-} from '@/lib/mail';
 import {
   MEMBERSHIP_PLANS,
   isMemberRole,
@@ -30,12 +24,38 @@ function planLabel(id: MembershipPlanId, locale: 'tr' | 'en'): string {
   return `${names[id][locale]} (${priceText}/ay)`;
 }
 
+function safeErrorMessage(error: unknown, fallback: string): string {
+  const message = error instanceof Error ? error.message : String(error || fallback);
+  if (!message || /^\s*</.test(message) || /<\/?html[\s>]/i.test(message)) {
+    return fallback;
+  }
+  return message.length > 280 ? `${message.slice(0, 277)}...` : message;
+}
+
 export async function POST(req: NextRequest) {
   try {
+    // Dynamic imports keep firebase-admin / nodemailer failures inside this try/catch
+    // so clients get JSON instead of a Next.js HTML 500 page.
+    const { getAdminAuth, getAdminDb, isFirebaseAdminConfigured, USERS_COLLECTION } =
+      await import('@/lib/firebase/admin');
+    const { getMembershipNotifyTo, isSmtpConfigured, sendMail } = await import(
+      '@/lib/mail'
+    );
+
     const header = req.headers.get('authorization') || '';
     const token = header.startsWith('Bearer ') ? header.slice(7) : '';
     if (!token) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    }
+
+    if (!isFirebaseAdminConfigured()) {
+      return NextResponse.json(
+        {
+          error:
+            'Firebase Admin yapılandırılmamış. Vercel Environment Variables içine FIREBASE_ADMIN_CLIENT_EMAIL ve FIREBASE_ADMIN_PRIVATE_KEY ekleyip Redeploy yapın.',
+        },
+        { status: 503 }
+      );
     }
 
     if (!isSmtpConfigured()) {
@@ -123,8 +143,15 @@ export async function POST(req: NextRequest) {
       requestedPlanId,
     });
   } catch (error: unknown) {
-    const message = error instanceof Error ? error.message : 'Mail gönderilemedi';
     console.error('POST /api/membership/change-request', error);
-    return NextResponse.json({ error: message }, { status: 500 });
+    return NextResponse.json(
+      {
+        error: safeErrorMessage(
+          error,
+          'Sunucu hatası (HTTP 500). Vercel Function Logs’a bakın.'
+        ),
+      },
+      { status: 500 }
+    );
   }
 }

@@ -9,11 +9,15 @@ const nextConfig = {
     '@asset-tracker/ui-components',
     '@asset-tracker/api-client',
   ],
+  // Keep native/heavy Node packages out of the serverless bundle (Next 14.2+)
+  serverExternalPackages: ['firebase-admin', 'nodemailer'],
   experimental: {
     optimizePackageImports: [
       '@asset-tracker/shared',
       '@asset-tracker/design-system',
     ],
+    // Fallback name for older Next 14.x toolchains
+    serverComponentsExternalPackages: ['firebase-admin', 'nodemailer'],
     outputFileTracingRoot: path.join(__dirname, '../../'),
     outputFileTracingIncludes: {
       '/**': [

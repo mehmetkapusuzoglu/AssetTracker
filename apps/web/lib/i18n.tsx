@@ -77,7 +77,8 @@ const translations: Translations = {
     'plans.changeConfirmYes': 'Yes, notify admin',
     'plans.changeConfirmNo': 'Cancel',
     'plans.changeSuccess': 'Your plan change request was emailed to the administrator.',
-    'plans.changeError': 'Could not send the plan change request. Please try again later.',
+    'plans.changeError':
+      'Could not send the plan change request. If this persists, check Vercel Function Logs.',
     'plans.footnote': 'Database sync is optional and available for approved members. Admin approval is required after sign-up.',
     'plans.standard.name': 'Standard',
     'plans.standard.tagline': 'Solid start for everyday tracking',
@@ -422,7 +423,8 @@ const translations: Translations = {
     'plans.changeConfirmYes': 'Evet, bildir',
     'plans.changeConfirmNo': 'Vazgeç',
     'plans.changeSuccess': 'Plan değişikliği talebiniz yöneticiye e-posta ile gönderildi.',
-    'plans.changeError': 'Plan değişikliği talebi gönderilemedi. Lütfen daha sonra tekrar deneyin.',
+    'plans.changeError':
+      'Plan değişikliği talebi gönderilemedi. Sunucu hatası sürerse Vercel Function Logs’a bakın.',
     'plans.footnote': 'Veritabanı senkronu isteğe bağlıdır ve onaylı üyeler içindir. Kayıt sonrası yönetici onayı gerekir.',
     'plans.standard.name': 'Standart',
     'plans.standard.tagline': 'Günlük takip için sağlam başlangıç',
