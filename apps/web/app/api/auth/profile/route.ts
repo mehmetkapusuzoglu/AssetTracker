@@ -2,6 +2,8 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getAdminAuth, getAdminDb, USERS_COLLECTION } from '@/lib/firebase/admin';
 import type { UserProfile, UserRole, UserStatus } from '@/lib/firebase/types';
 import { isMemberRole, normalizeMemberRole } from '@/lib/membership';
+import { getMembershipNotifyTo, isSmtpConfigured, sendMail } from '@/lib/mail';
+import { buildNewRegistrationAdminEmail } from '@/lib/mail-templates';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
@@ -118,6 +120,30 @@ export async function POST(req: NextRequest) {
         updatedAt: now,
       };
       await ref.set(profileData);
+
+      // Notify admin inbox about new pending registrations (never block signup)
+      if (!isAdminClaim && isSmtpConfigured()) {
+        try {
+          const mail = buildNewRegistrationAdminEmail({
+            uid: decoded.uid,
+            displayName: String(profileData.displayName || ''),
+            email: String(profileData.email || ''),
+            role: String(profileData.role),
+            status: String(profileData.status),
+            createdAt: now,
+          });
+          await sendMail({
+            to: getMembershipNotifyTo(),
+            subject: mail.subject,
+            text: mail.text,
+            html: mail.html,
+            replyTo: String(profileData.email || '') || undefined,
+          });
+        } catch (mailError) {
+          console.error('New registration admin email failed', decoded.uid, mailError);
+        }
+      }
+
       return NextResponse.json({
         profile: serialize(decoded.uid, profileData as Record<string, unknown>),
         created: true,

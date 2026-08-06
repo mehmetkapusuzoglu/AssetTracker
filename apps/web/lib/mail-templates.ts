@@ -191,6 +191,101 @@ export function buildAccountRejectedEmail(options: {
   return { subject, text, html };
 }
 
+/** Admin inbox notification when a new member registers. */
+export function buildNewRegistrationAdminEmail(options: {
+  uid: string;
+  displayName: string;
+  email: string;
+  role?: string | null;
+  status?: string | null;
+  createdAt?: string;
+}): { subject: string; text: string; html: string } {
+  const name = options.displayName.trim() || options.email || '—';
+  const email = options.email.trim() || '—';
+  const planId = planIdFromRole(options.role);
+  const planTr = PLAN_LABELS[planId].tr;
+  const planEn = PLAN_LABELS[planId].en;
+  const status = options.status || 'pending';
+  const createdAt = options.createdAt || new Date().toISOString();
+  const adminUsersUrl = `${getAppBaseUrl()}/admin/users`;
+
+  const subject = `[Asset Tracker] Yeni kullanıcı kaydı — ${name}`;
+
+  const text = [
+    'Yeni bir kullanıcı kaydı alındı. Hesap yönetici onayı bekliyor.',
+    '',
+    '— Kullanıcı bilgileri —',
+    `UID: ${options.uid}`,
+    `Ad: ${name}`,
+    `E-posta: ${email}`,
+    `Talep edilen üyelik: ${planTr} / ${planEn}`,
+    `Durum: ${status}`,
+    `Kayıt zamanı (UTC): ${createdAt}`,
+    '',
+    `Kullanıcı yönetimi: ${adminUsersUrl}`,
+    '',
+    'Onay veya red işlemini yönetici panelinden yapabilirsiniz.',
+  ].join('\n');
+
+  const html = `<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Asset Tracker</title>
+</head>
+<body style="margin:0;padding:0;background:#f8fafc;font-family:Segoe UI,Roboto,Helvetica,Arial,sans-serif;color:#0f172a;">
+  <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background:#f8fafc;padding:32px 16px;">
+    <tr>
+      <td align="center">
+        <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:560px;background:#ffffff;border-radius:16px;overflow:hidden;border:1px solid #e2e8f0;box-shadow:0 10px 30px rgba(15,23,42,0.06);">
+          <tr>
+            <td style="background:linear-gradient(135deg,#0284c7,#0ea5e9 55%,#f59e0b);padding:28px 28px 24px;">
+              <div style="font-size:11px;letter-spacing:0.16em;text-transform:uppercase;color:rgba(255,255,255,0.9);font-weight:700;">Asset Tracker</div>
+              <div style="margin-top:10px;font-size:22px;line-height:1.3;font-weight:700;color:#ffffff;">Yeni kullanıcı kaydı</div>
+              <div style="margin-top:4px;font-size:14px;color:rgba(255,255,255,0.92);">New registration pending approval</div>
+            </td>
+          </tr>
+          <tr>
+            <td style="padding:28px;">
+              <p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#334155;">
+                Uygulamaya yeni bir üyelik kaydı geldi. Hesap şu an <strong>onay bekliyor</strong>; kullanıcı yönetimi ekranından onaylayabilir veya reddedebilirsiniz.
+              </p>
+              <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="margin:18px 0;background:#f8fafc;border:1px solid #e2e8f0;border-radius:12px;">
+                <tr>
+                  <td style="padding:14px 16px;font-size:14px;color:#334155;">
+                    <div style="margin-bottom:8px"><strong>Ad:</strong> ${escapeHtml(name)}</div>
+                    <div style="margin-bottom:8px"><strong>E-posta:</strong> ${escapeHtml(email)}</div>
+                    <div style="margin-bottom:8px"><strong>Üyelik talebi:</strong> ${escapeHtml(planTr)} / ${escapeHtml(planEn)}</div>
+                    <div style="margin-bottom:8px"><strong>Durum:</strong> ${escapeHtml(status)}</div>
+                    <div style="margin-bottom:8px"><strong>UID:</strong> <span style="font-family:ui-monospace,monospace;font-size:12px">${escapeHtml(options.uid)}</span></div>
+                    <div><strong>Zaman (UTC):</strong> ${escapeHtml(createdAt)}</div>
+                  </td>
+                </tr>
+              </table>
+              <a href="${escapeHtml(adminUsersUrl)}" style="display:inline-block;background:linear-gradient(135deg,#0284c7,#0ea5e9 60%,#f59e0b);color:#ffffff;text-decoration:none;font-weight:600;font-size:14px;padding:12px 20px;border-radius:12px;">
+                Kullanıcı yönetimine git
+              </a>
+            </td>
+          </tr>
+          <tr>
+            <td style="padding:16px 28px 22px;border-top:1px solid #e2e8f0;background:#f8fafc;">
+              <p style="margin:0;font-size:12px;line-height:1.5;color:#94a3b8;text-align:center;">
+                Bu ileti Asset Tracker tarafından gönderilmiştir.<br/>
+                This message was sent by Asset Tracker.
+              </p>
+            </td>
+          </tr>
+        </table>
+      </td>
+    </tr>
+  </table>
+</body>
+</html>`;
+
+  return { subject, text, html };
+}
+
 function escapeHtml(value: string): string {
   return value
     .replace(/&/g, '&amp;')
