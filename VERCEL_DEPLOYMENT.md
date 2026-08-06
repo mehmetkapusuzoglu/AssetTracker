@@ -4,18 +4,19 @@
 
 İki geçerli seçenek:
 
-### A) Root Directory = `apps/web` (önerilen)
+### A) Root Directory = `apps/web` (önerilen — sizin ayarınız)
 
 Vercel → Project → **Settings → General → Root Directory** → `apps/web`
 
-- Framework: Next.js  
-- Install: Vercel genelde monorepo için root’tan `pnpm install` önerir; gerekirse:
-  - Install Command: `cd ../.. && pnpm install`
-  - Build Command: `pnpm build`
+`apps/web/vercel.json` (ve kök `vercel.json`) şu ayarlarla uyumludur:
+
+- Install: `cd ../.. && pnpm install`
+- Build: `cd ../.. && pnpm --filter @asset-tracker/web build`
+- Output: `.next` (**`apps/web/.next` yazmayın** — path iki kez birleşir)
 
 ### B) Root Directory = repository root
 
-Kökteki `vercel.json` `pnpm --filter @asset-tracker/web build` kullanır.
+Root Directory’yi boş bırakırsanız Output’u `apps/web/.next` yapmanız gerekir; şu anki önerilen kurulum A şıkkıdır.
 
 ---
 
