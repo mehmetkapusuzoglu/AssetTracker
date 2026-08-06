@@ -3,9 +3,17 @@ import { Auth, getAuth } from 'firebase-admin/auth';
 import { Firestore, getFirestore } from 'firebase-admin/firestore';
 
 function getPrivateKey(): string | undefined {
-  const raw = process.env.FIREBASE_ADMIN_PRIVATE_KEY;
+  let raw = process.env.FIREBASE_ADMIN_PRIVATE_KEY;
   if (!raw) return undefined;
-  return raw.replace(/\\n/g, '\n');
+  raw = raw.trim();
+  // Vercel UI sometimes wraps the whole value in quotes
+  if (
+    (raw.startsWith('"') && raw.endsWith('"')) ||
+    (raw.startsWith("'") && raw.endsWith("'"))
+  ) {
+    raw = raw.slice(1, -1);
+  }
+  return raw.replace(/\\n/g, '\n').replace(/\r\n/g, '\n');
 }
 
 let app: App | undefined;

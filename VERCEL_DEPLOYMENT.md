@@ -1,49 +1,65 @@
 # Vercel Deployment Guide
 
-## Environment Variables
+## Monorepo Root Directory
 
-Vercel'de uygulamayı deploy etmek için aşağıdaki environment variable'ları ayarlamanız gerekiyor:
+İki geçerli seçenek:
 
-### Required Environment Variables
+### A) Root Directory = `apps/web` (önerilen)
 
-1. **NEXT_PUBLIC_API_URL**: Backend API'nin URL'i
-   - Production için: `https://your-api-domain.com`
-   - Örnek: `https://asset-api.vercel.app` veya `https://api.yourdomain.com`
+Vercel → Project → **Settings → General → Root Directory** → `apps/web`
 
-### Vercel'de Environment Variable Ayarlama
+- Framework: Next.js  
+- Install: Vercel genelde monorepo için root’tan `pnpm install` önerir; gerekirse:
+  - Install Command: `cd ../.. && pnpm install`
+  - Build Command: `pnpm build`
 
-1. Vercel Dashboard'a gidin
-2. Projenizi seçin
-3. Settings > Environment Variables bölümüne gidin
-4. Aşağıdaki variable'ı ekleyin:
-   - **Name**: `NEXT_PUBLIC_API_URL`
-   - **Value**: Backend API'nizin URL'i (örn: `https://your-api-domain.com`)
-   - **Environment**: Production, Preview, Development (hepsini seçin)
+### B) Root Directory = repository root
 
-### Backend API Deployment
+Kökteki `vercel.json` `pnpm --filter @asset-tracker/web build` kullanır.
 
-Backend API'yi ayrı bir servis olarak deploy etmeniz gerekiyor:
+---
 
-**Seçenek 1: Vercel Serverless Functions**
-- `services/api` dizinini ayrı bir Vercel projesi olarak deploy edin
-- Vercel otomatik olarak serverless functions olarak çalıştırır
+## Firebase + Mail Environment Variables
 
-**Seçenek 2: Render, Railway, veya başka bir servis**
-- `services/api` dizinini ayrı bir servis olarak deploy edin
-- URL'i `NEXT_PUBLIC_API_URL` olarak ayarlayın
+Env ekledikten sonra **Deployments → … → Redeploy** şarttır.  
+`NEXT_PUBLIC_*` değerleri **build** sırasında tarayıcı koduna gömülür; sadece kaydetmek yetmez.
 
-**Seçenek 3: Vercel Projesi içinde API Routes**
-- Next.js API routes kullanarak API'yi aynı projede çalıştırın
-- Bu durumda `NEXT_PUBLIC_API_URL` boş bırakılabilir (aynı origin kullanılır)
+| Name | Notes |
+|------|--------|
+| `NEXT_PUBLIC_FIREBASE_API_KEY` | Firebase Web config `apiKey` |
+| `NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN` | `….firebaseapp.com` |
+| `NEXT_PUBLIC_FIREBASE_PROJECT_ID` | örn. `assettracker-ef56b` |
+| `NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET` | |
+| `NEXT_PUBLIC_FIREBASE_MESSAGING_SENDER_ID` | |
+| `NEXT_PUBLIC_FIREBASE_APP_ID` | |
+| `NEXT_PUBLIC_APP_URL` | Production URL (`https://your-app.vercel.app`) |
+| `FIREBASE_ADMIN_CLIENT_EMAIL` | Service account email |
+| `FIREBASE_ADMIN_PRIVATE_KEY` | `"-----BEGIN PRIVATE KEY-----\n…\n-----END PRIVATE KEY-----\n"` |
+| `SMTP_HOST` | `smtp.gmail.com` |
+| `SMTP_PORT` | `587` |
+| `SMTP_USER` | `assettrackerinfo@gmail.com` |
+| `SMTP_PASS` | Gmail App Password |
+| `SMTP_FROM_NAME` | `Asset Tracker` |
+| `MEMBERSHIP_NOTIFY_TO` | `assettrackerinfo@gmail.com` |
+| `NEXT_PUBLIC_API_URL` | Harici API varsa |
 
-### Örnek Vercel Environment Variables
+### Checklist
+
+1. İsimler **tam** `NEXT_PUBLIC_FIREBASE_API_KEY` (typo / ekstra boşluk yok)
+2. Environment: **Production**, **Preview**, **Development** (hepsini işaretleyin)
+3. Kaydet → **Redeploy** (yeni deployment; “Use existing Build Cache” kapatılabilir)
+4. Firebase Console → Authentication → **Authorized domains** → Vercel domain’inizi ekleyin
+
+### “Firebase apiKey eksik” hatası
+
+Neredeyse her zaman: değişken tanımlı ama **yeniden build edilmemiş**, yanlış environment’a eklenmiş, veya Root Directory/build yanlış paketi üretiyor.
+
+---
+
+## Backend API (opsiyonel)
+
+Ayrı fiyat API’si kullanıyorsanız:
 
 ```
-NEXT_PUBLIC_API_URL=https://asset-api.vercel.app
+NEXT_PUBLIC_API_URL=https://your-api.vercel.app
 ```
-
-### Notlar
-
-- `NEXT_PUBLIC_` prefix'i olan variable'lar client-side'da kullanılabilir
-- Environment variable'ları değiştirdikten sonra yeniden deploy etmeniz gerekir
-- Production ve Preview environment'ları için ayrı URL'ler kullanabilirsiniz

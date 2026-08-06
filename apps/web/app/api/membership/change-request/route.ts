@@ -39,7 +39,7 @@ export async function POST(req: NextRequest) {
       return NextResponse.json(
         {
           error:
-            'SMTP yapılandırılmamış. SMTP_USER ve SMTP_PASS (Gmail App Password) ayarlarını .env.local dosyasına ekleyin.',
+            'SMTP yapılandırılmamış. Vercel Environment Variables içine SMTP_USER ve SMTP_PASS (Gmail App Password) ekleyip Redeploy yapın. Yerelde apps/web/.env.local kullanın.',
         },
         { status: 503 }
       );

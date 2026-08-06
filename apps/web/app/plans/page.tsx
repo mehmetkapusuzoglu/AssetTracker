@@ -50,11 +50,19 @@ export default function PlansPage() {
         },
         body: JSON.stringify({ requestedPlanId: pendingPlanId }),
       });
-      const data = await res.json().catch(() => ({}));
+      const raw = await res.text();
+      let data: { error?: string } = {};
+      try {
+        data = raw ? (JSON.parse(raw) as { error?: string }) : {};
+      } catch {
+        data = {};
+      }
       if (!res.ok) {
-        throw new Error(
-          typeof data?.error === 'string' ? data.error : t('plans.changeError')
-        );
+        const detail =
+          typeof data?.error === 'string' && data.error.trim()
+            ? data.error
+            : raw?.slice(0, 180) || `${t('plans.changeError')} (HTTP ${res.status})`;
+        throw new Error(detail);
       }
       toast.show(t('plans.changeSuccess'), 'success');
       setPendingPlanId(null);

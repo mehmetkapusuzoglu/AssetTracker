@@ -71,8 +71,9 @@ function RegisterForm() {
       </p>
       {!configured && (
         <div className="mb-5 rounded-xl border border-amber-300 dark:border-amber-700 bg-amber-50 dark:bg-amber-900/30 p-3 text-sm text-amber-900 dark:text-amber-100">
-          Firebase apiKey eksik. <code className="text-xs">apps/web/.env.local</code> ve{' '}
-          <code className="text-xs">FIREBASE_SETUP.md</code> adımlarını tamamlayın.
+          Firebase apiKey eksik. Yerelde <code className="text-xs">apps/web/.env.local</code> doldurun.
+          Vercel’de <code className="text-xs">NEXT_PUBLIC_FIREBASE_*</code> değişkenlerini ekleyip{' '}
+          <strong>Redeploy</strong> yapın. Bkz. <code className="text-xs">FIREBASE_SETUP.md</code>
         </div>
       )}
       <form onSubmit={onSubmit} className="space-y-5">

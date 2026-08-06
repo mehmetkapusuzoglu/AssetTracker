@@ -1,5 +1,6 @@
 {
-  "buildCommand": "pnpm build",
-  "outputDirectory": ".next",
-  "framework": "nextjs"
+  "buildCommand": "pnpm --filter @asset-tracker/web build",
+  "installCommand": "pnpm install",
+  "framework": "nextjs",
+  "outputDirectory": "apps/web/.next"
 }
