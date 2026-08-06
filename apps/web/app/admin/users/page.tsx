@@ -6,7 +6,8 @@ import { Navigation } from '@/components/Navigation';
 import { useAuth } from '@/lib/auth';
 import { useI18n } from '@/lib/i18n';
 import { useToast } from '@/lib/toast';
-import type { UserProfile, UserStatus } from '@/lib/firebase/types';
+import type { UserProfile, UserRole, UserStatus } from '@/lib/firebase/types';
+import { MEMBER_ROLES } from '@/lib/membership';
 
 export default function AdminUsersPage() {
   const { t, language } = useI18n();
@@ -91,6 +92,44 @@ export default function AdminUsersPage() {
     } finally {
       setBusyUid(null);
     }
+  };
+
+  const setRole = async (uid: string, role: Exclude<UserRole, 'admin'>) => {
+    setBusyUid(uid);
+    setError('');
+    try {
+      const token = await getIdToken();
+      if (!token) throw new Error('Unauthorized');
+      const res = await fetch(`/api/admin/users/${uid}`, {
+        method: 'PATCH',
+        headers: {
+          Authorization: `Bearer ${token}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ role }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Update failed');
+      setUsers((prev) =>
+        prev.map((u) =>
+          u.uid === uid
+            ? { ...u, role, updatedAt: new Date().toISOString() }
+            : u
+        )
+      );
+      toast.show(t('admin.roleUpdated'), 'success');
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : t('admin.updateError'));
+    } finally {
+      setBusyUid(null);
+    }
+  };
+
+  const roleLabel = (role: UserRole) => {
+    if (role === 'admin') return t('admin.roleAdmin');
+    if (role === 'userPremium') return t('admin.roleUserPremium');
+    if (role === 'userEssentials') return t('admin.roleUserEssentials');
+    return t('admin.roleUser');
   };
 
   const statusLabel = (status: UserStatus) => {
@@ -193,25 +232,34 @@ export default function AdminUsersPage() {
                       </td>
                       <td className="text-sm text-gray-700 dark:text-gray-300">{u.email}</td>
                       <td className="text-sm">
-                        <span
-                          className={`inline-flex px-2 py-0.5 rounded-md text-xs font-semibold ${
-                            u.role === 'admin'
-                              ? 'bg-violet-100 text-violet-800 dark:bg-violet-900/40 dark:text-violet-200'
-                              : u.role === 'userPremium'
-                                ? 'bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-200'
-                                : u.role === 'userEssentials'
-                                  ? 'bg-sky-100 text-sky-800 dark:bg-sky-900/40 dark:text-sky-200'
-                                  : 'bg-slate-100 text-slate-700 dark:bg-slate-700 dark:text-slate-200'
-                          }`}
-                        >
-                          {u.role === 'admin'
-                            ? t('admin.roleAdmin')
-                            : u.role === 'userPremium'
-                              ? t('admin.roleUserPremium')
-                              : u.role === 'userEssentials'
-                                ? t('admin.roleUserEssentials')
-                                : t('admin.roleUser')}
-                        </span>
+                        {u.role === 'admin' ? (
+                          <span
+                            className="inline-flex px-2 py-0.5 rounded-md text-xs font-semibold bg-violet-100 text-violet-800 dark:bg-violet-900/40 dark:text-violet-200"
+                          >
+                            {roleLabel(u.role)}
+                          </span>
+                        ) : (
+                          <select
+                            value={
+                              u.role === 'userEssentials' || u.role === 'userPremium'
+                                ? u.role
+                                : 'user'
+                            }
+                            disabled={busyUid === u.uid}
+                            onChange={(e) =>
+                              setRole(u.uid, e.target.value as Exclude<UserRole, 'admin'>)
+                            }
+                            aria-label={t('admin.changePlan')}
+                            title={t('admin.changePlan')}
+                            className="h-8 max-w-[10.5rem] rounded-md border border-slate-200 dark:border-slate-600 bg-white dark:bg-slate-800 text-xs font-medium text-slate-800 dark:text-slate-100 px-2 disabled:opacity-50"
+                          >
+                            {MEMBER_ROLES.map((role) => (
+                              <option key={role} value={role}>
+                                {roleLabel(role)}
+                              </option>
+                            ))}
+                          </select>
+                        )}
                       </td>
                       <td className="text-sm">
                         <span

@@ -39,17 +39,21 @@ export async function PATCH(
 
     const body = await req.json();
     const status = body?.status;
-    if (status !== 'approved' && status !== 'rejected' && status !== 'pending') {
-      return NextResponse.json({ error: 'Invalid status' }, { status: 400 });
-    }
-
     const role = body?.role;
-    const update: Record<string, unknown> = {
-      status,
-      updatedAt: FieldValue.serverTimestamp(),
-    };
-    if (role === 'admin' || role === 'user' || role === 'userEssentials' || role === 'userPremium') {
-      update.role = role;
+
+    const hasStatus =
+      status === 'approved' || status === 'rejected' || status === 'pending';
+    const hasRole =
+      role === 'admin' ||
+      role === 'user' ||
+      role === 'userEssentials' ||
+      role === 'userPremium';
+
+    if (!hasStatus && !hasRole) {
+      return NextResponse.json(
+        { error: 'Provide status and/or role to update' },
+        { status: 400 }
+      );
     }
 
     const db = getAdminDb();
@@ -61,16 +65,32 @@ export async function PATCH(
 
     const existing = snap.data() as Record<string, unknown>;
     const previousStatus = String(existing.status || '');
-    const nextRole =
-      typeof update.role === 'string' ? String(update.role) : String(existing.role || 'user');
+    const previousRole = String(existing.role || 'user');
+
+    // Do not change the built-in admin account role via this endpoint
+    if (previousRole === 'admin' && hasRole && role !== 'admin') {
+      return NextResponse.json(
+        { error: 'Admin rolü bu ekrandan değiştirilemez.' },
+        { status: 400 }
+      );
+    }
+
+    const update: Record<string, unknown> = {
+      updatedAt: FieldValue.serverTimestamp(),
+    };
+    if (hasStatus) update.status = status;
+    if (hasRole) update.role = role;
+
+    const nextStatus = hasStatus ? String(status) : previousStatus;
+    const nextRole = hasRole ? String(role) : previousRole;
 
     await ref.update(update);
 
     let statusEmailSent: boolean | null = null;
     let statusEmailError: string | null = null;
 
-    const shouldNotifyApproval = status === 'approved' && previousStatus !== 'approved';
-    const shouldNotifyRejection = status === 'rejected' && previousStatus !== 'rejected';
+    const shouldNotifyApproval = nextStatus === 'approved' && previousStatus !== 'approved';
+    const shouldNotifyRejection = nextStatus === 'rejected' && previousStatus !== 'rejected';
 
     if (shouldNotifyApproval || shouldNotifyRejection) {
       const userEmail = String(existing.email || '').trim();
@@ -108,7 +128,7 @@ export async function PATCH(
     return NextResponse.json({
       ok: true,
       uid: targetUid,
-      status,
+      status: nextStatus,
       role: nextRole,
       approvalEmailSent: shouldNotifyApproval ? statusEmailSent : null,
       approvalEmailError: shouldNotifyApproval ? statusEmailError : null,
