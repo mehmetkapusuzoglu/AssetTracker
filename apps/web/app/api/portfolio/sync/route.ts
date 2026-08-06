@@ -7,6 +7,9 @@ import {
   USER_ASSETS_COLLECTION,
 } from '@/lib/firebase/admin';
 
+export const dynamic = 'force-dynamic';
+export const runtime = 'nodejs';
+
 type SyncAsset = {
   id: string;
   type: string;

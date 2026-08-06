@@ -2,6 +2,9 @@ import { NextResponse } from 'next/server';
 import { isFirebaseConfigured } from '@/lib/firebase/client';
 import { isSmtpConfigured } from '@/lib/mail';
 
+export const dynamic = 'force-dynamic';
+export const runtime = 'nodejs';
+
 /**
  * Non-secret health probe for Vercel env wiring (Firebase + SMTP).
  * Does not expose key values.

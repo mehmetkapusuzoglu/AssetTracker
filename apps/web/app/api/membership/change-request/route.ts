@@ -12,6 +12,9 @@ import {
   type MembershipPlanId,
 } from '@/lib/membership';
 
+export const dynamic = 'force-dynamic';
+export const runtime = 'nodejs';
+
 function isPlanId(value: unknown): value is MembershipPlanId {
   return value === 'standard' || value === 'essentials' || value === 'premium';
 }

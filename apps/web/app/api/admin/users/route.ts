@@ -2,6 +2,9 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getAdminAuth, getAdminDb, USERS_COLLECTION } from '@/lib/firebase/admin';
 import type { UserProfile, UserRole, UserStatus } from '@/lib/firebase/types';
 
+export const dynamic = 'force-dynamic';
+export const runtime = 'nodejs';
+
 async function requireAdmin(req: NextRequest) {
   const header = req.headers.get('authorization') || '';
   const token = header.startsWith('Bearer ') ? header.slice(7) : '';

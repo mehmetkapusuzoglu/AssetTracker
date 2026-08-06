@@ -4,6 +4,9 @@ import { getAdminAuth, getAdminDb, USERS_COLLECTION } from '@/lib/firebase/admin
 import { isSmtpConfigured, sendMail } from '@/lib/mail';
 import { buildAccountApprovedEmail, buildAccountRejectedEmail } from '@/lib/mail-templates';
 
+export const dynamic = 'force-dynamic';
+export const runtime = 'nodejs';
+
 async function requireAdmin(req: NextRequest) {
   const header = req.headers.get('authorization') || '';
   const token = header.startsWith('Bearer ') ? header.slice(7) : '';

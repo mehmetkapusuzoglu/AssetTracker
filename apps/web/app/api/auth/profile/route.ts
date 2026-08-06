@@ -3,6 +3,9 @@ import { getAdminAuth, getAdminDb, USERS_COLLECTION } from '@/lib/firebase/admin
 import type { UserProfile, UserRole, UserStatus } from '@/lib/firebase/types';
 import { isMemberRole, normalizeMemberRole } from '@/lib/membership';
 
+export const dynamic = 'force-dynamic';
+export const runtime = 'nodejs';
+
 function toIso(value: unknown): string | undefined {
   if (!value) return undefined;
   if (typeof value === 'string') return value;
