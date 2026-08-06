@@ -19,6 +19,9 @@ build/
 *.pem
 .env
 .env*.local
+apps/web/.sa-temp.json
+apps/web/.sa-temp.json
+.sa-temp.json
 *.log
 
 # Debug

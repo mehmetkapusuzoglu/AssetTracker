@@ -68,19 +68,36 @@ export async function fetchMultiplePrices(
 ): Promise<Map<string, PriceWithCurrency>> {
   const prices = new Map<string, PriceWithCurrency>();
 
+  // Deduplicate by type:symbol so identical assets share one upstream fetch
+  const uniqueAssets: Array<{ type: string; symbol: string }> = [];
+  const seen = new Set<string>();
+  for (const a of assets) {
+    const key = `${a.type.toUpperCase()}:${a.symbol.toUpperCase()}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    uniqueAssets.push({ type: a.type, symbol: a.symbol });
+  }
+
+  if (uniqueAssets.length === 0) {
+    return prices;
+  }
+
   // If API_BASE_URL is empty, use relative URL (same origin - Next.js API routes)
   const url = API_BASE_URL 
     ? `${API_BASE_URL}/api/v1/prices/bulk`
     : '/api/v1/prices/bulk';
   const requestBody = {
-    assets: assets.map(a => ({ 
+    assets: uniqueAssets.map(a => ({ 
       type: a.type.toUpperCase(), 
       symbol: a.symbol.toUpperCase() 
     })),
   };
 
   console.log('🔍 Fetching prices from:', url);
-  console.log('📦 Request body:', JSON.stringify(requestBody, null, 2));
+  console.log(
+    `📦 Request body (${uniqueAssets.length} unique / ${assets.length} assets):`,
+    JSON.stringify(requestBody, null, 2)
+  );
 
   try {
     // First check if API is reachable (only in development with external API)

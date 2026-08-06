@@ -1,0 +1,35 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /users/{userId} {
+      // Users can read their own profile
+      allow read: if request.auth != null && request.auth.uid == userId;
+
+      // On signup, create own doc with locked role/status fields
+      allow create: if request.auth != null
+        && request.auth.uid == userId
+        && request.resource.data.role == 'user'
+        && request.resource.data.status == 'pending'
+        && request.resource.data.email is string
+        && request.resource.data.displayName is string;
+
+      // Users may update lastPriceRefreshAt + priceRefreshCount on their own doc (daily quota)
+      allow update: if request.auth != null
+        && request.auth.uid == userId
+        && request.resource.data.role == resource.data.role
+        && request.resource.data.status == resource.data.status
+        && request.resource.data.email == resource.data.email
+        && request.resource.data.diff(resource.data).affectedKeys()
+            .hasOnly(['lastPriceRefreshAt', 'priceRefreshCount', 'updatedAt']);
+
+      // role/status changes go through Admin SDK (bypasses rules)
+      allow delete: if false;
+
+      // Portfolio assets: Admin SDK sync only (client cannot write)
+      match /assets/{assetId} {
+        allow read: if request.auth != null && request.auth.uid == userId;
+        allow write: if false;
+      }
+    }
+  }
+}

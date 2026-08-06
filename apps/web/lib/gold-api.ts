@@ -28,6 +28,24 @@ export interface GoldType {
   alisNumeric: number;
 }
 
+/** Altın Kaynak Gold feed mixes silver; keep those out of gold symbol pickers. */
+export function isSilverGoldListItem(item: {
+  kod?: string;
+  widgetAciklama?: string;
+  mobilAciklama?: string;
+}): boolean {
+  const kod = String(item?.kod ?? '').trim().toUpperCase();
+  const blob = [item?.widgetAciklama, item?.mobilAciklama]
+    .join(' ')
+    .toLocaleLowerCase('tr-TR');
+  return (
+    kod === 'AG' ||
+    blob.includes('gümüş') ||
+    blob.includes('gumus') ||
+    blob.includes('silver')
+  );
+}
+
 /**
  * Fetch all gold types from the API
  */
@@ -60,11 +78,11 @@ export async function getGoldTypes(): Promise<GoldType[]> {
     const data = await response.json();
     console.log('✅ Gold types received:', data);
     const goldTypes: GoldType[] = data.goldTypes || [];
-    // Drop blank rows from upstream (missing code/label)
+    // Drop blank rows and silver entries (shown under Gümüş asset type instead)
     return goldTypes.filter((item) => {
       const kod = String(item?.kod ?? '').trim();
       const label = String(item?.widgetAciklama || item?.mobilAciklama || '').trim();
-      return Boolean(kod && label);
+      return Boolean(kod && label) && !isSilverGoldListItem(item);
     });
   } catch (error: any) {
     console.error(`❌ Error fetching gold types:`, {

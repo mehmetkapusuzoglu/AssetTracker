@@ -183,6 +183,30 @@ export function mergePortfolioAssets(existing: Asset[], incoming: Asset[]): Asse
   return Array.from(byId.values());
 }
 
+/**
+ * Keep all existing assets untouched; append only incoming assets that are not
+ * already present (by id or by type+symbol+purchaseDate+purchasePrice).
+ */
+export function mergePortfolioAssetsKeepExisting(existing: Asset[], incoming: Asset[]): Asset[] {
+  const keyOf = (a: Asset) =>
+    `${a.type.toLowerCase()}|${a.symbol.toUpperCase()}|${a.purchaseDate}|${a.purchasePrice}`;
+
+  const result = [...existing];
+  const byId = new Set(existing.map((a) => a.id));
+  const byKey = new Set(existing.map(keyOf));
+
+  for (const asset of incoming) {
+    if (byId.has(asset.id)) continue;
+    const key = keyOf(asset);
+    if (byKey.has(key)) continue;
+    result.push(asset);
+    byId.add(asset.id);
+    byKey.add(key);
+  }
+
+  return result;
+}
+
 export async function readPortfolioFile(file: File): Promise<Asset[]> {
   const text = await file.text();
   return parsePortfolioImport(text);

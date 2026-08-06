@@ -1,15 +1,18 @@
 'use client';
 
-import { useState, useEffect, useCallback, useRef, useMemo, type ChangeEvent } from 'react';
+import { useState, useEffect, useCallback, useRef, useMemo, Fragment, type ChangeEvent } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { useI18n } from '@/lib/i18n';
 import { useTheme } from '@/lib/theme';
 import { useCurrency } from '@/lib/currency';
+import { useAuth } from '@/lib/auth';
+import { isSameCalendarDay, localCalendarDateKey, PENDING_MAX_ASSETS } from '@/lib/firebase/types';
+import { dailyValuationLimitFor, maxAssetsFor } from '@/lib/membership';
 import { Navigation } from '@/components/Navigation';
 import { fetchMultiplePrices, PriceWithCurrency } from '@/lib/price-api';
 import { getAllExchangeRates, getExchangeRate } from '@/lib/exchange-rates';
 import { searchStockSymbols, getStockDetails, StockSymbol } from '@/lib/stock-api';
-import { getGoldTypes, getGoldDetails, GoldType } from '@/lib/gold-api';
+import { getGoldTypes, getGoldDetails, GoldType, isSilverGoldListItem } from '@/lib/gold-api';
 import { getCurrencyTypes, getCurrencyDetails, CurrencyType } from '@/lib/currency-api';
 import { getFundList, getFundPrice, Fund, FundPrice } from '@/lib/fund-api';
 import { getSilverData, SilverType } from '@/lib/silver-api';
@@ -25,13 +28,18 @@ import {
   downloadPortfolioExport,
   readPortfolioFile,
   mergePortfolioAssets,
+  mergePortfolioAssetsKeepExisting,
   type PortfolioImportMode,
 } from '@/lib/portfolio-transfer';
+
+const GUEST_PRICE_REFRESH_DATE_KEY = 'portfolio_guest_price_refresh_date';
+const GUEST_PRICE_REFRESH_COUNT_KEY = 'portfolio_guest_price_refresh_count';
 
 export default function PortfolioPage() {
   const { t, language } = useI18n();
   const { theme } = useTheme();
   const { currency: selectedCurrency } = useCurrency();
+  const { user, isPending, isApproved, isAdmin, profile, markPriceRefreshed, getIdToken, loading: authLoading } = useAuth();
   const toast = useToast();
   const queryClient = useQueryClient();
   
@@ -48,6 +56,41 @@ export default function PortfolioPage() {
   const [totalPurchaseValueAtCurrentBuyPrice, setTotalPurchaseValueAtCurrentBuyPrice] = useState(0);
   const [loading, setLoading] = useState(true);
   const [updatingPrices, setUpdatingPrices] = useState(false);
+  const [syncingPortfolio, setSyncingPortfolio] = useState(false);
+  const [showCloudPullModal, setShowCloudPullModal] = useState(false);
+  const [pendingCloudAssets, setPendingCloudAssets] = useState<Asset[] | null>(null);
+  const [pendingCloudNewCount, setPendingCloudNewCount] = useState(0);
+  const [pullingCloudAssets, setPullingCloudAssets] = useState(false);
+  const cloudPullCheckedRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    cloudPullCheckedRef.current = null;
+  }, [user?.uid]);
+  const [guestPriceRefreshDate, setGuestPriceRefreshDate] = useState<string | null>(null);
+  const [guestPriceRefreshCount, setGuestPriceRefreshCount] = useState(0);
+  const isPendingOrGuest = !user || isPending;
+  const dailyValuationLimit = dailyValuationLimitFor(profile?.role, {
+    isAdmin,
+    isPendingOrGuest,
+  });
+  const priceRefreshCountToday = (() => {
+    if (isAdmin) return 0;
+    if (user) {
+      if (!isSameCalendarDay(profile?.lastPriceRefreshAt)) return 0;
+      return profile?.priceRefreshCount ?? 1;
+    }
+    if (!isSameCalendarDay(guestPriceRefreshDate)) return 0;
+    return guestPriceRefreshCount || 1;
+  })();
+  const priceRefreshUsedToday = priceRefreshCountToday >= dailyValuationLimit;
+  const priceRefreshBlocked = priceRefreshUsedToday;
+  const isLimitedUser = isPendingOrGuest;
+  const maxAssetsAllowed = maxAssetsFor(profile?.role, {
+    isAdmin,
+    isPendingOrGuest,
+    pendingMax: PENDING_MAX_ASSETS,
+  });
+  const atPendingAssetLimit = Number.isFinite(maxAssetsAllowed) && assets.length >= maxAssetsAllowed;
   const [priceUpdateError, setPriceUpdateError] = useState<string | null>(null);
   const [exchangeRates, setExchangeRates] = useState<Map<string, number>>(new Map());
   const [showAddModal, setShowAddModal] = useState(false);
@@ -59,6 +102,9 @@ export default function PortfolioPage() {
   const [searchQuery, setSearchQuery] = useState('');
   const [sortBy, setSortBy] = useState<'name' | 'gainPercent' | 'currentValue' | 'type' | 'purchaseDate'>('name');
   const [sortOrder, setSortOrder] = useState<'asc' | 'desc'>('asc');
+  const [groupByType, setGroupByType] = useState(false);
+  const [groupByTypeReady, setGroupByTypeReady] = useState(false);
+  const [sortPrefsReady, setSortPrefsReady] = useState(false);
   const [pendingImportAssets, setPendingImportAssets] = useState<Asset[] | null>(null);
   const [showImportModal, setShowImportModal] = useState(false);
   const [showAssetsMenu, setShowAssetsMenu] = useState(false);
@@ -109,6 +155,8 @@ export default function PortfolioPage() {
   const [loadingSilverData, setLoadingSilverData] = useState(false);
   const [silverDataError, setSilverDataError] = useState<string | null>(null);
   const silverDataLoadedRef = useRef(false);
+  const notifyAfterPriceUpdateRef = useRef(false);
+  const portfolioLoadGenRef = useRef(0);
 
   // Fetch exchange rates on mount and when currency changes
   useEffect(() => {
@@ -124,6 +172,73 @@ export default function PortfolioPage() {
     };
     fetchRates();
   }, [selectedCurrency]);
+
+  // Restore guest daily price-refresh quota (calendar date, local timezone)
+  useEffect(() => {
+    try {
+      const dateKey = localStorage.getItem(GUEST_PRICE_REFRESH_DATE_KEY);
+      setGuestPriceRefreshDate(dateKey);
+      const rawCount = localStorage.getItem(GUEST_PRICE_REFRESH_COUNT_KEY);
+      const parsed = rawCount ? Number(rawCount) : 0;
+      setGuestPriceRefreshCount(
+        dateKey && isSameCalendarDay(dateKey) && Number.isFinite(parsed) && parsed > 0
+          ? parsed
+          : 0
+      );
+    } catch {
+      // ignore
+    }
+  }, []);
+
+  // Restore optional "group by type" preference (client-only)
+  useEffect(() => {
+    try {
+      const stored = localStorage.getItem('portfolio_group_by_type');
+      if (stored === '1' || stored === 'true') setGroupByType(true);
+    } catch {
+      // ignore
+    } finally {
+      setGroupByTypeReady(true);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!groupByTypeReady) return;
+    try {
+      localStorage.setItem('portfolio_group_by_type', groupByType ? '1' : '0');
+    } catch {
+      // ignore
+    }
+  }, [groupByType, groupByTypeReady]);
+
+  // Restore sort / filter criteria
+  useEffect(() => {
+    try {
+      const storedBy = localStorage.getItem('portfolio_sort_by');
+      const allowed = ['name', 'gainPercent', 'currentValue', 'type', 'purchaseDate'] as const;
+      if (storedBy && (allowed as readonly string[]).includes(storedBy)) {
+        setSortBy(storedBy as typeof allowed[number]);
+      }
+      const storedOrder = localStorage.getItem('portfolio_sort_order');
+      if (storedOrder === 'asc' || storedOrder === 'desc') {
+        setSortOrder(storedOrder);
+      }
+    } catch {
+      // ignore
+    } finally {
+      setSortPrefsReady(true);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!sortPrefsReady) return;
+    try {
+      localStorage.setItem('portfolio_sort_by', sortBy);
+      localStorage.setItem('portfolio_sort_order', sortOrder);
+    } catch {
+      // ignore
+    }
+  }, [sortBy, sortOrder, sortPrefsReady]);
 
   useEffect(() => {
     if (!showAssetsMenu) return;
@@ -290,6 +405,7 @@ export default function PortfolioPage() {
       // If currentPrice is not set or 0, use purchasePrice as currentPrice (no gain/loss yet)
       const currentPrice = asset.currentPrice > 0 ? asset.currentPrice : asset.purchasePrice;
       const currentCurrency = asset.currentCurrency || asset.purchaseCurrency;
+      const purchaseCurrency = asset.purchaseCurrency || 'TRY';
       
       // Calculate current value
       const currentValue = asset.currentValue > 0 ? asset.currentValue : (asset.quantity * currentPrice);
@@ -297,13 +413,39 @@ export default function PortfolioPage() {
       const gain = currentValue - purchaseValue;
       const gainPercent = purchaseValue > 0 ? ((currentValue - purchaseValue) / purchaseValue) * 100 : 0;
 
-      // Calculate TRY equivalents
+      const hasPurchaseRate =
+        purchaseCurrency === 'TRY' || exchangeRates.has(`${purchaseCurrency}_TRY`);
+      const hasCurrentRate =
+        !currentCurrency ||
+        currentCurrency === 'TRY' ||
+        exchangeRates.has(`${currentCurrency}_TRY`);
+
+      // When FX rates are not ready yet, keep stored TRY figures to avoid
+      // treating USD amounts as TRY (inflates gain — e.g. 243508 → 313498).
+      if (
+        (!hasPurchaseRate || !hasCurrentRate) &&
+        typeof asset.currentValueInTRY === 'number' &&
+        asset.currentValueInTRY > 0 &&
+        typeof asset.gainInTRY === 'number'
+      ) {
+        return {
+          ...asset,
+          currentPrice,
+          currentCurrency,
+          currentValue,
+          currentValueInTRY: asset.currentValueInTRY,
+          gain,
+          gainPercent,
+          gainInTRY: asset.gainInTRY,
+        };
+      }
+
       const currentValueInTRY = asset.currentValueInTRY > 0 
         ? asset.currentValueInTRY 
         : await convertToTRY(currentValue, currentCurrency);
-      const purchaseValueInTRY = asset.purchaseCurrency === 'TRY' 
+      const purchaseValueInTRY = purchaseCurrency === 'TRY' 
         ? purchaseValue 
-        : await convertToTRY(purchaseValue, asset.purchaseCurrency);
+        : await convertToTRY(purchaseValue, purchaseCurrency);
       const gainInTRY = currentValueInTRY - purchaseValueInTRY;
 
       return {
@@ -319,7 +461,7 @@ export default function PortfolioPage() {
     }));
 
     return assetsWithGains;
-  }, [convertToTRY]);
+  }, [convertToTRY, exchangeRates]);
 
   // Load assets from localStorage (source of truth) with API as optional seed
   useEffect(() => {
@@ -329,8 +471,12 @@ export default function PortfolioPage() {
     }
 
     const applyList = async (list: Asset[], source: string) => {
+      const gen = ++portfolioLoadGenRef.current;
       const fixedAssets = await fixCryptoAssets(list);
       const assetsWithGains = await calculateAssetGains(fixedAssets);
+      if (gen !== portfolioLoadGenRef.current) {
+        return;
+      }
       setAssets(assetsWithGains);
       calculateTotals(assetsWithGains, false);
       calculateTotalPurchaseValueAtCurrentBuyPrice(assetsWithGains);
@@ -369,6 +515,81 @@ export default function PortfolioPage() {
 
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [assetsData, loadingAssets, fixCryptoAssets, calculateAssetGains]);
+
+  // Cloud has assets missing locally → offer merge pull (approved / admin)
+  useEffect(() => {
+    if (authLoading || loading || loadingAssets) return;
+    if (!user?.uid || !isApproved) return;
+    if (showCloudPullModal || pendingCloudAssets) return;
+    if (cloudPullCheckedRef.current === user.uid) return;
+
+    if (typeof window !== 'undefined') {
+      if (sessionStorage.getItem(`portfolio_cloud_pull_declined_${user.uid}`) === '1') {
+        cloudPullCheckedRef.current = user.uid;
+        return;
+      }
+    }
+
+    let cancelled = false;
+    const localSnapshot = assets;
+
+    (async () => {
+      try {
+        const token = await getIdToken();
+        if (!token || cancelled) return;
+        const res = await fetch('/api/portfolio/sync', {
+          headers: { Authorization: `Bearer ${token}` },
+        });
+        if (!res.ok || cancelled) return;
+        const data = await res.json().catch(() => ({}));
+        const cloudAssets = Array.isArray(data?.assets) ? (data.assets as Asset[]) : [];
+        if (cancelled) return;
+
+        const mapped = cloudAssets.map((a) => ({
+          id: String(a.id),
+          type: String(a.type || ''),
+          symbol: String(a.symbol || ''),
+          name: String(a.name || ''),
+          quantity: Number(a.quantity) || 0,
+          purchasePrice: Number(a.purchasePrice) || 0,
+          purchaseCurrency: String(a.purchaseCurrency || 'TRY'),
+          purchaseDate: String(a.purchaseDate || ''),
+          currentPrice: Number(a.currentPrice) || 0,
+          currentCurrency: String(a.currentCurrency || a.purchaseCurrency || 'TRY'),
+          currentValue: Number(a.currentValue) || 0,
+          currentValueInTRY: Number(a.currentValueInTRY) || 0,
+          gain: Number(a.gain) || 0,
+          gainPercent: Number(a.gainPercent) || 0,
+          gainInTRY: Number(a.gainInTRY) || 0,
+        }));
+
+        const merged = mergePortfolioAssetsKeepExisting(localSnapshot, mapped);
+        const newCount = merged.length - localSnapshot.length;
+        cloudPullCheckedRef.current = user.uid;
+        if (newCount <= 0) return;
+
+        setPendingCloudAssets(mapped);
+        setPendingCloudNewCount(newCount);
+        setShowCloudPullModal(true);
+      } catch (error) {
+        console.warn('Cloud portfolio check failed:', error);
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    authLoading,
+    loading,
+    loadingAssets,
+    user?.uid,
+    isApproved,
+    assets,
+    showCloudPullModal,
+    pendingCloudAssets,
+    getIdToken,
+  ]);
 
   // Fix crypto assets when exchange rates are loaded
   useEffect(() => {
@@ -472,105 +693,107 @@ export default function PortfolioPage() {
       if (silverAssets.length > 0) {
         console.log('Fetching prices for silver assets:', silverAssets.map(a => a.symbol));
         
-        for (const asset of silverAssets) {
-          try {
-            const silverData = await getSilverData();
-            if (silverData && silverData.satisNumeric > 0) {
-              const currentValue = asset.quantity * silverData.satisNumeric;
-              const purchaseValue = asset.quantity * asset.purchasePrice;
-              const gain = currentValue - purchaseValue;
-              const gainPercent = asset.purchasePrice > 0 
-                ? ((silverData.satisNumeric - asset.purchasePrice) / asset.purchasePrice) * 100 
-                : 0;
-              
-              // Silver is always in TRY
-              const currentValueInTRY = currentValue;
-              const purchaseValueInTRY = purchaseValue;
-              const gainInTRY = gain;
-              
-              // Update asset in state and API
-              const updatedAsset = {
-                ...asset,
-                currentPrice: silverData.satisNumeric,
-                currentCurrency: 'TRY',
-                currentValue,
-                currentValueInTRY,
-                gain,
-                gainPercent,
-                gainInTRY,
-              };
-              
-              // Update in API
+        try {
+          // One Altın Kaynak call for all silver holdings
+          const silverData = await getSilverData();
+          if (silverData && silverData.satisNumeric > 0) {
+            for (const asset of silverAssets) {
               try {
-                await updateAssetMutation.mutateAsync({
-                  id: asset.id,
-                  data: {
-                    currentPrice: updatedAsset.currentPrice,
-                    currentCurrency: updatedAsset.currentCurrency,
-                    currentValue: updatedAsset.currentValue,
-                    currentValueInTRY: updatedAsset.currentValueInTRY,
-                    gain: updatedAsset.gain,
-                    gainPercent: updatedAsset.gainPercent,
-                    gainInTRY: updatedAsset.gainInTRY,
-                  },
+                const currentValue = asset.quantity * silverData.satisNumeric;
+                const purchaseValue = asset.quantity * asset.purchasePrice;
+                const gain = currentValue - purchaseValue;
+                const gainPercent = asset.purchasePrice > 0 
+                  ? ((silverData.satisNumeric - asset.purchasePrice) / asset.purchasePrice) * 100 
+                  : 0;
+                
+                const currentValueInTRY = currentValue;
+                const gainInTRY = gain;
+                
+                const updatedAsset = {
+                  ...asset,
+                  currentPrice: silverData.satisNumeric,
+                  currentCurrency: 'TRY',
+                  currentValue,
+                  currentValueInTRY,
+                  gain,
+                  gainPercent,
+                  gainInTRY,
+                };
+                
+                try {
+                  await updateAssetMutation.mutateAsync({
+                    id: asset.id,
+                    data: {
+                      currentPrice: updatedAsset.currentPrice,
+                      currentCurrency: updatedAsset.currentCurrency,
+                      currentValue: updatedAsset.currentValue,
+                      currentValueInTRY: updatedAsset.currentValueInTRY,
+                      gain: updatedAsset.gain,
+                      gainPercent: updatedAsset.gainPercent,
+                      gainInTRY: updatedAsset.gainInTRY,
+                    },
+                  });
+                } catch (error) {
+                  console.error(`❌ Error updating silver asset ${asset.symbol} in API:`, error);
+                }
+                
+                setAssets(prevAssets => {
+                  const baseAssets = assetList.length >= prevAssets.length ? assetList : prevAssets;
+                  const updatedAssets = baseAssets.map(a => 
+                    a.id === asset.id ? updatedAsset : a
+                  );
+                  prevAssets.forEach(prevAsset => {
+                    if (!updatedAssets.find(a => a.id === prevAsset.id)) {
+                      updatedAssets.push(prevAsset);
+                    }
+                  });
+                  calculateTotals(updatedAssets, false);
+                  saveAssetsToStorage(updatedAssets);
+                  return updatedAssets;
                 });
+                
+                silverUpdatedCount++;
+                console.log(`✅ Updated silver ${asset.symbol} price:`, silverData.satisNumeric);
               } catch (error) {
-                console.error(`❌ Error updating silver asset ${asset.symbol} in API:`, error);
+                console.error(`❌ Error applying silver price for ${asset.symbol}:`, error);
               }
-              
-              setAssets(prevAssets => {
-                // Ensure we preserve all assets, including newly added ones
-                const baseAssets = assetList.length >= prevAssets.length ? assetList : prevAssets;
-                const updatedAssets = baseAssets.map(a => 
-                  a.id === asset.id ? updatedAsset : a
-                );
-                // Preserve any assets from prevAssets that might not be in baseAssets
-                prevAssets.forEach(prevAsset => {
-                  if (!updatedAssets.find(a => a.id === prevAsset.id)) {
-                    updatedAssets.push(prevAsset);
-                  }
-                });
-                calculateTotals(updatedAssets, false);
-                saveAssetsToStorage(updatedAssets);
-                return updatedAssets;
-              });
-              
-              silverUpdatedCount++;
-              console.log(`✅ Updated silver ${asset.symbol} price:`, silverData.satisNumeric);
             }
-          } catch (error) {
-            console.error(`❌ Error fetching silver price for ${asset.symbol}:`, error);
           }
+        } catch (error) {
+          console.error('❌ Error fetching silver price list:', error);
         }
       }
       
       if (fundAssets.length > 0) {
         console.log('Fetching prices for fund assets:', fundAssets.map(a => `${a.symbol} (${a.name})`));
         
-        // Fetch all fund prices first, then update state once
-        const fundPriceUpdates: Array<{ assetId: string; priceData: FundPrice }> = [];
-        
-        for (const asset of fundAssets) {
+        // Unique fund symbols → one API call each, then map onto all holdings
+        const uniqueFundSymbols = Array.from(
+          new Set(fundAssets.map((a) => a.symbol.toUpperCase()))
+        );
+        const fundPriceBySymbol = new Map<string, FundPrice>();
+
+        for (const symbol of uniqueFundSymbols) {
           try {
-            console.log(`📞 Fetching fund price for: ${asset.symbol} (${asset.name})`);
-            const priceData = await getFundPrice(asset.symbol);
-            console.log(`📦 Fund price response for ${asset.symbol}:`, priceData);
+            console.log(`📞 Fetching fund price for unique symbol: ${symbol}`);
+            const priceData = await getFundPrice(symbol);
             if (priceData && priceData.son_fiyat) {
-              fundPriceUpdates.push({ assetId: asset.id, priceData });
-              fundUpdatedCount++;
-              console.log(`✅ Got fund price for ${asset.symbol}:`, priceData.son_fiyat);
+              fundPriceBySymbol.set(symbol, priceData);
+              console.log(`✅ Got fund price for ${symbol}:`, priceData.son_fiyat);
             } else {
-              console.warn(`⚠️ Fund price data invalid for ${asset.symbol}:`, priceData);
-              console.warn(`⚠️ Expected son_fiyat field, got:`, Object.keys(priceData || {}));
+              console.warn(`⚠️ Fund price data invalid for ${symbol}:`, priceData);
             }
           } catch (error) {
-            console.error(`❌ Error fetching fund price for ${asset.symbol}:`, error);
-            if (error instanceof Error) {
-              console.error(`❌ Error details:`, {
-                message: error.message,
-                stack: error.stack,
-              });
-            }
+            console.error(`❌ Error fetching fund price for ${symbol}:`, error);
+          }
+        }
+
+        const fundPriceUpdates: Array<{ assetId: string; priceData: FundPrice }> = [];
+        for (const asset of fundAssets) {
+          const priceData = fundPriceBySymbol.get(asset.symbol.toUpperCase());
+          if (priceData) {
+            fundPriceUpdates.push({ assetId: asset.id, priceData });
+            fundUpdatedCount++;
           }
         }
         
@@ -666,29 +889,32 @@ export default function PortfolioPage() {
       if (cryptoAssets.length > 0) {
         console.log('Fetching prices for crypto assets:', cryptoAssets.map(a => `${a.symbol} (${a.name})`));
         
-        // Fetch all crypto prices first, then update state once
-        const cryptoPriceUpdates: Array<{ assetId: string; priceData: CryptoPrice }> = [];
-        
-        for (const asset of cryptoAssets) {
+        const uniqueCryptoSymbols = Array.from(
+          new Set(cryptoAssets.map((a) => a.symbol.toUpperCase()))
+        );
+        const cryptoPriceBySymbol = new Map<string, CryptoPrice>();
+
+        for (const symbol of uniqueCryptoSymbols) {
           try {
-            console.log(`📞 Fetching crypto price for: ${asset.symbol} (${asset.name})`);
-            const priceData = await getCryptoPrice(asset.symbol);
-            console.log(`📦 Crypto price response for ${asset.symbol}:`, priceData);
+            console.log(`📞 Fetching crypto price for unique symbol: ${symbol}`);
+            const priceData = await getCryptoPrice(symbol);
             if (priceData && priceData.last_price) {
-              cryptoPriceUpdates.push({ assetId: asset.id, priceData });
-              cryptoUpdatedCount++;
-              console.log(`✅ Got crypto price for ${asset.symbol}:`, priceData.last_price);
+              cryptoPriceBySymbol.set(symbol, priceData);
+              console.log(`✅ Got crypto price for ${symbol}:`, priceData.last_price);
             } else {
-              console.warn(`⚠️ Crypto price data invalid for ${asset.symbol}:`, priceData);
+              console.warn(`⚠️ Crypto price data invalid for ${symbol}:`, priceData);
             }
           } catch (error) {
-            console.error(`❌ Error fetching crypto price for ${asset.symbol}:`, error);
-            if (error instanceof Error) {
-              console.error(`❌ Error details:`, {
-                message: error.message,
-                stack: error.stack,
-              });
-            }
+            console.error(`❌ Error fetching crypto price for ${symbol}:`, error);
+          }
+        }
+
+        const cryptoPriceUpdates: Array<{ assetId: string; priceData: CryptoPrice }> = [];
+        for (const asset of cryptoAssets) {
+          const priceData = cryptoPriceBySymbol.get(asset.symbol.toUpperCase());
+          if (priceData) {
+            cryptoPriceUpdates.push({ assetId: asset.id, priceData });
+            cryptoUpdatedCount++;
           }
         }
         
@@ -1006,6 +1232,7 @@ export default function PortfolioPage() {
       } else {
         setPriceUpdateError(null); // Clear error on success
         console.log(`✅ Total updated: ${totalUpdated} assets (${updatedCount} regular including stocks, ${fundUpdatedCount} funds, ${silverUpdatedCount} silver, ${cryptoUpdatedCount} crypto)`);
+        notifyAfterPriceUpdateRef.current = true;
       }
     } catch (error: any) {
       console.error('Error updating prices:', error);
@@ -1020,48 +1247,50 @@ export default function PortfolioPage() {
     }
   }, [convertToTRY, selectedCurrency, exchangeRates, updateAssetMutation]);
   
-  // Send notification after price update
+  // Send notification only after an intentional Güncel Fiyat refresh (not on page load)
   useEffect(() => {
-    if (!updatingPrices && assets.length > 0) {
-      // Calculate totals for notification
-      const total = assets.reduce((sum, asset) => sum + asset.currentValueInTRY, 0);
-      const totalPurchase = assets.reduce((sum, asset) => {
-        const purchaseValueInTRY = asset.purchaseCurrency === 'TRY' 
-          ? asset.quantity * asset.purchasePrice
-          : asset.currentValueInTRY - asset.gainInTRY;
-        return sum + purchaseValueInTRY;
-      }, 0);
-      const gain = total - totalPurchase;
-      const gainPercent = totalPurchase > 0 ? (gain / totalPurchase) * 100 : 0;
-      
-      // Send notification asynchronously
-      setTimeout(async () => {
-        try {
-          const currencySymbol = selectedCurrency === 'TRY' ? 'TRY' : selectedCurrency === 'USD' ? 'USD' : 'EUR';
-          let displayTotal = total;
-          let displayGain = gain;
-          
-          if (selectedCurrency !== 'TRY') {
-            const rateKey = `TRY_${selectedCurrency}`;
-            const rate = exchangeRates.get(rateKey) || 1;
-            displayTotal = total / rate;
-            displayGain = gain / rate;
-          }
-          
-          await sendValuationNotification(
-            displayGain, 
-            gainPercent, 
-            displayTotal, 
-            currencySymbol,
-            0,
-            0,
-            0
-          );
-        } catch (error) {
-          console.error('Error sending valuation notification:', error);
-        }
-      }, 1000);
+    if (updatingPrices || assets.length === 0 || !notifyAfterPriceUpdateRef.current) {
+      return;
     }
+    notifyAfterPriceUpdateRef.current = false;
+
+    // Calculate totals for notification
+    const total = assets.reduce((sum, asset) => sum + asset.currentValueInTRY, 0);
+    const totalPurchase = assets.reduce((sum, asset) => {
+      const purchaseValueInTRY = asset.purchaseCurrency === 'TRY' 
+        ? asset.quantity * asset.purchasePrice
+        : asset.currentValueInTRY - asset.gainInTRY;
+      return sum + purchaseValueInTRY;
+    }, 0);
+    const gain = total - totalPurchase;
+    const gainPercent = totalPurchase > 0 ? (gain / totalPurchase) * 100 : 0;
+    
+    setTimeout(async () => {
+      try {
+        const currencySymbol = selectedCurrency === 'TRY' ? 'TRY' : selectedCurrency === 'USD' ? 'USD' : 'EUR';
+        let displayTotal = total;
+        let displayGain = gain;
+        
+        if (selectedCurrency !== 'TRY') {
+          const rateKey = `TRY_${selectedCurrency}`;
+          const rate = exchangeRates.get(rateKey) || 1;
+          displayTotal = total / rate;
+          displayGain = gain / rate;
+        }
+        
+        await sendValuationNotification(
+          displayGain, 
+          gainPercent, 
+          displayTotal, 
+          currencySymbol,
+          0,
+          0,
+          0
+        );
+      } catch (error) {
+        console.error('Error sending valuation notification:', error);
+      }
+    }, 1000);
   }, [assets, updatingPrices, selectedCurrency, exchangeRates]);
 
   const calculateTotals = useCallback((assetList: Asset[], showNotification: boolean = false) => {
@@ -1152,80 +1381,59 @@ export default function PortfolioPage() {
     }
   }, [selectedCurrency, exchangeRates]);
 
-  // Calculate total purchase value at current buy prices (Alis)
-  const calculateTotalPurchaseValueAtCurrentBuyPrice = useCallback(async (assetList: Asset[]) => {
+  // Local-only: uses last saved prices — no live API calls (those happen only via Güncel Fiyat)
+  const calculateTotalPurchaseValueAtCurrentBuyPrice = useCallback((assetList: Asset[]) => {
     let total = 0;
 
     for (const asset of assetList) {
       try {
-        let buyPriceInTRY = 0;
+        const type = asset.type.toLowerCase();
 
-        if (asset.type.toLowerCase() === 'currency') {
-          // Fetch currency buy price (Alis)
-          const currencyDetails = await getCurrencyDetails(asset.symbol);
-          if (currencyDetails && currencyDetails.alisNumeric) {
-            buyPriceInTRY = currencyDetails.alisNumeric;
-            total += asset.quantity * buyPriceInTRY;
-          } else {
-            // Fallback to current price if buy price not available
-            total += asset.currentValueInTRY;
-          }
-        } else if (asset.type.toLowerCase() === 'gold') {
-          // Fetch gold buy price (Alis)
-          const goldDetails = await getGoldDetails(asset.symbol);
-          if (goldDetails && goldDetails.alisNumeric) {
-            buyPriceInTRY = goldDetails.alisNumeric;
-            total += asset.quantity * buyPriceInTRY;
-          } else {
-            // Fallback to current price if buy price not available
-            total += asset.currentValueInTRY;
-          }
-        } else if (asset.type.toLowerCase() === 'silver') {
-          // Fetch silver buy price (Alis)
-          const silverData = await getSilverData();
-          if (silverData && silverData.alisNumeric) {
-            buyPriceInTRY = silverData.alisNumeric;
-            total += asset.quantity * buyPriceInTRY;
-          } else {
-            // Fallback to current price if buy price not available
-            total += asset.currentValueInTRY;
-          }
-        } else if (asset.type.toLowerCase() === 'cash') {
-          // Cash is always 1:1 for TRY
+        if (type === 'cash') {
           if (asset.symbol === 'TRY' || asset.purchaseCurrency === 'TRY') {
             total += asset.quantity;
           } else {
-            // For other currencies, use current value
-            total += asset.currentValueInTRY;
+            total += asset.currentValueInTRY || 0;
           }
-        } else if (asset.type.toLowerCase() === 'stock' || asset.type.toLowerCase() === 'fund' || asset.type.toLowerCase() === 'crypto') {
-          // For stock, fund, and crypto, use purchase price converted to TRY
+          continue;
+        }
+
+        if (type === 'currency' || type === 'gold' || type === 'silver') {
+          // Prefer stored current value (last manual refresh); no live Alış fetch on load
+          if (asset.currentValueInTRY && asset.currentValueInTRY > 0) {
+            total += asset.currentValueInTRY;
+          } else if (asset.currentCurrency === 'TRY' || !asset.currentCurrency) {
+            total += asset.quantity * (asset.currentPrice || asset.purchasePrice || 0);
+          } else {
+            const rate = exchangeRates.get(`${asset.currentCurrency}_TRY`);
+            total += rate
+              ? asset.quantity * (asset.currentPrice || asset.purchasePrice || 0) * rate
+              : asset.currentValueInTRY || 0;
+          }
+          continue;
+        }
+
+        if (type === 'stock' || type === 'fund' || type === 'crypto') {
           if (asset.purchaseCurrency === 'TRY') {
             total += asset.quantity * asset.purchasePrice;
           } else {
-            // Try to get exchange rate from cache
             const rateKey = `${asset.purchaseCurrency}_TRY`;
             const rate = exchangeRates.get(rateKey);
             if (rate) {
               total += asset.quantity * asset.purchasePrice * rate;
+            } else if (asset.currentValueInTRY && asset.gainInTRY !== undefined) {
+              total += asset.currentValueInTRY - asset.gainInTRY;
             } else {
-              // Fallback: use currentValueInTRY if available, otherwise use purchasePrice as TRY
-              if (asset.currentValueInTRY && asset.gainInTRY !== undefined) {
-                // purchaseValue = currentValue - gain
-                total += asset.currentValueInTRY - asset.gainInTRY;
-              } else {
-                total += asset.quantity * asset.purchasePrice; // Assume TRY
-              }
+              total += asset.quantity * asset.purchasePrice;
             }
           }
-        } else {
-          // For other types, use current value in TRY
-          total += asset.currentValueInTRY || 0;
+          continue;
         }
+
+        total += asset.currentValueInTRY || 0;
       } catch (error) {
         console.error(`Error calculating buy price for ${asset.type}:${asset.symbol}:`, error);
-        // Fallback to current value on error
-        total += asset.currentValueInTRY;
+        total += asset.currentValueInTRY || 0;
       }
     }
 
@@ -1241,8 +1449,50 @@ export default function PortfolioPage() {
     }
   }, [assets, calculateTotalPurchaseValueAtCurrentBuyPrice]);
 
+  const applyLocalPortfolioSummary = useCallback(
+    (assetList: Asset[]) => {
+      calculateTotals(assetList, false);
+      calculateTotalPurchaseValueAtCurrentBuyPrice(assetList);
+    },
+    [calculateTotals, calculateTotalPurchaseValueAtCurrentBuyPrice]
+  );
+
+  /** Build local valuation fields from qty/prices — no market price APIs. */
+  const buildLocalValuation = useCallback(
+    async (input: {
+      quantity: number;
+      purchasePrice: number;
+      purchaseCurrency: string;
+      currentPrice: number;
+      currentCurrency: string;
+    }) => {
+      const { quantity, purchasePrice, purchaseCurrency, currentPrice, currentCurrency } = input;
+      const currentValue = quantity * currentPrice;
+      const purchaseValue = quantity * purchasePrice;
+      const currentValueInTRY = await convertToTRY(currentValue, currentCurrency);
+      const purchaseValueInTRY = await convertToTRY(purchaseValue, purchaseCurrency);
+      const gainInTRY = currentValueInTRY - purchaseValueInTRY;
+      const gain = currentValue - purchaseValue;
+      const gainPercent = purchaseValue > 0 ? (gain / purchaseValue) * 100 : 0;
+      return {
+        currentPrice,
+        currentCurrency,
+        currentValue,
+        currentValueInTRY,
+        gain,
+        gainPercent,
+        gainInTRY,
+      };
+    },
+    [convertToTRY]
+  );
+
   const handleAddAsset = async () => {
-    // Validate form
+    if (assets.length >= maxAssetsAllowed) {
+      toast.show(t('auth.limitMaxAssets'), 'error');
+      return;
+    }
+
     const errors = validateAssetForm(formData);
     if (errors.length > 0) {
       const errorMap: Record<string, string> = {};
@@ -1255,125 +1505,57 @@ export default function PortfolioPage() {
     }
 
     setFormErrors({});
-    const purchaseCurrency = formData.type === 'crypto' ? 'USD' : (formData.purchaseCurrency || 'TRY'); // Always USD for crypto
+    const quantity = parseFloat(formData.quantity);
+    const purchasePrice = parseFloat(formData.purchasePrice);
+    const purchaseCurrency = formData.type === 'crypto' ? 'USD' : (formData.purchaseCurrency || 'TRY');
+    // New asset: use purchase price as current until user clicks Güncel Fiyat
+    const currentCurrency = formData.type === 'crypto' ? 'USD' : purchaseCurrency;
 
     try {
-      const newAssetData = {
+      const createdAsset = await createAssetMutation.mutateAsync({
         type: formData.type,
         symbol: formData.symbol.toUpperCase(),
         name: formData.name,
-        quantity: parseFloat(formData.quantity),
-        purchasePrice: parseFloat(formData.purchasePrice),
+        quantity,
+        purchasePrice,
         purchaseCurrency,
         purchaseDate: formData.purchaseDate,
+      });
+
+      const valuation = await buildLocalValuation({
+        quantity,
+        purchasePrice,
+        purchaseCurrency,
+        currentPrice: purchasePrice,
+        currentCurrency,
+      });
+
+      const newAsset: Asset = {
+        ...createdAsset,
+        type: formData.type,
+        symbol: formData.symbol.toUpperCase(),
+        name: formData.name,
+        quantity,
+        purchasePrice,
+        purchaseCurrency,
+        purchaseDate: formData.purchaseDate,
+        ...valuation,
       };
 
-      const createdAsset = await createAssetMutation.mutateAsync(newAssetData);
-      
-      // For crypto, ensure both purchaseCurrency and currentCurrency are USD
-      // IMPORTANT: Use the purchasePrice from form, not from API (API might return currentPrice)
-      const finalPurchasePrice = formData.type === 'crypto' ? parseFloat(formData.purchasePrice) : (createdAsset.purchasePrice || parseFloat(formData.purchasePrice));
-      const finalPurchaseCurrency = formData.type === 'crypto' ? 'USD' : (createdAsset.purchaseCurrency || purchaseCurrency);
-      const currentCurrency = formData.type === 'crypto' ? 'USD' : (createdAsset.currentCurrency || purchaseCurrency);
-      const currentValue = createdAsset.currentValue || (createdAsset.quantity * createdAsset.currentPrice);
-      
-      // Convert to TRY
-      const currentValueInTRY = await convertToTRY(currentValue, currentCurrency);
-      let updatedAsset = { 
-        ...createdAsset, 
-        purchasePrice: finalPurchasePrice, // Use form value for crypto, not API value
-        purchaseCurrency: finalPurchaseCurrency, // Ensure purchaseCurrency is USD for crypto
-        currentCurrency,
-        currentValue,
-        currentValueInTRY 
-      };
-      
-      // For crypto, ALWAYS ensure purchaseCurrency and currentCurrency are USD
-      if (formData.type === 'crypto') {
-        // Check if API returned wrong currency but correct price
-        // If purchaseCurrency is TRY but price is high (likely USD), don't convert
-        const usdRate = exchangeRates.get('USD_TRY') || 1;
-        const isLikelyUSD = updatedAsset.purchasePrice > 100 && usdRate > 1;
-        
-        // If API returned TRY currency but price is already in USD, just fix the currency
-        if (updatedAsset.purchaseCurrency === 'TRY' && isLikelyUSD) {
-          console.log(`🔧 API returned TRY currency but price (${updatedAsset.purchasePrice}) is likely USD - fixing currency only`);
-          updatedAsset = {
-            ...updatedAsset,
-            purchaseCurrency: 'USD', // Fix currency without converting price
-            currentCurrency: 'USD',
-          };
-        } else {
-          // Force USD currencies regardless of what API returned
-          updatedAsset = {
-            ...updatedAsset,
-            purchaseCurrency: 'USD',
-            currentCurrency: 'USD',
-          };
-        }
-        
-        // Fix crypto assets to ensure currencies are correct (this will also handle price conversion if needed)
-        const fixedAssets = await fixCryptoAssets([updatedAsset]);
-        updatedAsset = fixedAssets[0];
-        
-        console.log('🔧 Fixed crypto asset after add:', {
-          symbol: updatedAsset.symbol,
-          purchasePrice: updatedAsset.purchasePrice,
-          purchaseCurrency: updatedAsset.purchaseCurrency,
-          currentPrice: updatedAsset.currentPrice,
-          currentCurrency: updatedAsset.currentCurrency,
-        });
-      }
-      
-      // For crypto, set purchaseCurrency to USD immediately before state update
-      // This ensures the currency is correct even if updatePrices modifies it
-      if (formData.type === 'crypto') {
-        updatedAsset = {
-          ...updatedAsset,
-          purchaseCurrency: 'USD',
-          currentCurrency: 'USD',
-        };
-      }
-      
-      const finalAssets = [...assets, updatedAsset];
-      console.log('📝 Adding asset to state:', {
-        type: updatedAsset.type,
-        symbol: updatedAsset.symbol,
-        purchasePrice: updatedAsset.purchasePrice,
-        purchaseCurrency: updatedAsset.purchaseCurrency,
-      });
-      
-      // Update state first
+      const finalAssets = [...assets, newAsset];
       setAssets(finalAssets);
-      calculateTotals(finalAssets, false);
-      
-      // Save initial state to localStorage (without prices yet)
+      applyLocalPortfolioSummary(finalAssets);
       saveAssetsToStorage(finalAssets);
-      
-      // Close modal immediately to provide better UX
+
       resetForm();
       setShowAddModal(false);
-      
-      // Fetch real-time price for new asset (pass all assets to ensure state is correct)
-      // For crypto, updatePrices will preserve purchasePrice and only update currentPrice
-      // IMPORTANT: Wait for updatePrices to complete - it will save to localStorage and notify dashboard
-      // Use setAssets callback to ensure we have the latest state
-      try {
-        await updatePrices(finalAssets);
-        toast.show(t('portfolio.assetAdded') || 'Asset added successfully', 'success');
-      } catch (priceError: any) {
-        console.error('Error updating prices after adding asset:', priceError);
-        // Asset was added successfully, just price update failed
-        toast.show(t('portfolio.assetAdded') || 'Asset added successfully', 'success');
-        // Price update error is non-critical, user can manually update prices later
-      }
+      toast.show(t('portfolio.assetAdded') || 'Asset added successfully', 'success');
     } catch (error: any) {
       console.error('Error adding asset:', error);
       toast.show(
         error.message || t('portfolio.errorAddingAsset') || 'Failed to add asset',
         'error'
       );
-      // Ensure modal is closed even on error
       setShowAddModal(false);
     }
   };
@@ -1407,7 +1589,6 @@ export default function PortfolioPage() {
   const handleUpdateAsset = async () => {
     if (!editingAsset) return;
 
-    // Validate form
     const errors = validateAssetForm(formData);
     if (errors.length > 0) {
       const errorMap: Record<string, string> = {};
@@ -1420,71 +1601,67 @@ export default function PortfolioPage() {
     }
 
     setFormErrors({});
-    const purchaseCurrency = formData.type === 'crypto' ? 'USD' : (formData.purchaseCurrency || editingAsset.purchaseCurrency); // Always USD for crypto
-    
-    // Check if symbol or type changed (especially for gold, this means we need to fetch new price)
+    const quantity = parseFloat(formData.quantity);
+    const purchasePrice = parseFloat(formData.purchasePrice);
+    const purchaseCurrency =
+      formData.type === 'crypto' ? 'USD' : formData.purchaseCurrency || editingAsset.purchaseCurrency;
     const symbolChanged = formData.symbol.toUpperCase() !== editingAsset.symbol.toUpperCase();
     const typeChanged = formData.type !== editingAsset.type;
-    const needsPriceUpdate = symbolChanged || typeChanged;
-    
+
     try {
-      const updateData = {
+      const updatedAsset = await updateAssetMutation.mutateAsync({
+        id: editingAsset.id,
+        data: {
+          type: formData.type,
+          symbol: formData.symbol.toUpperCase(),
+          name: formData.name,
+          quantity,
+          purchasePrice,
+          purchaseCurrency,
+          purchaseDate: formData.purchaseDate,
+        },
+      });
+
+      // Keep last known market price for this row when symbol/type unchanged — no live fetch
+      const keepMarketPrice =
+        !symbolChanged &&
+        !typeChanged &&
+        typeof editingAsset.currentPrice === 'number' &&
+        editingAsset.currentPrice > 0;
+
+      const currentPrice = keepMarketPrice ? editingAsset.currentPrice : purchasePrice;
+      const currentCurrency = formData.type === 'crypto'
+        ? 'USD'
+        : keepMarketPrice
+          ? editingAsset.currentCurrency || purchaseCurrency
+          : purchaseCurrency;
+
+      const valuation = await buildLocalValuation({
+        quantity,
+        purchasePrice,
+        purchaseCurrency,
+        currentPrice,
+        currentCurrency,
+      });
+
+      const finalAsset: Asset = {
+        ...updatedAsset,
         type: formData.type,
         symbol: formData.symbol.toUpperCase(),
         name: formData.name,
-        quantity: parseFloat(formData.quantity),
-        purchasePrice: parseFloat(formData.purchasePrice),
+        quantity,
+        purchasePrice,
         purchaseCurrency,
         purchaseDate: formData.purchaseDate,
+        ...valuation,
       };
 
-      const updatedAsset = await updateAssetMutation.mutateAsync({
-        id: editingAsset.id,
-        data: updateData,
-      });
-
-      // For crypto, ensure both purchaseCurrency and currentCurrency are USD
-      const finalPurchaseCurrency = formData.type === 'crypto' ? 'USD' : (updatedAsset.purchaseCurrency || purchaseCurrency);
-      
-      // Preserve current price and value from existing asset if not provided by API
-      const currentPrice = updatedAsset.currentPrice ?? editingAsset.currentPrice ?? updatedAsset.purchasePrice;
-      const currentCurrency = formData.type === 'crypto' ? 'USD' : (updatedAsset.currentCurrency ?? editingAsset.currentCurrency ?? purchaseCurrency);
-      const currentValue = updatedAsset.currentValue ?? editingAsset.currentValue ?? (updatedAsset.quantity * currentPrice);
-
-      // Update TRY equivalents and calculate gain/loss
-      const currentValueInTRY = await convertToTRY(currentValue, currentCurrency);
-      const purchaseValueInTRY = await convertToTRY(updatedAsset.quantity * updatedAsset.purchasePrice, finalPurchaseCurrency);
-      const gainInTRY = currentValueInTRY - purchaseValueInTRY;
-      
-      // Calculate gain in purchase currency
-      const purchaseValue = updatedAsset.quantity * updatedAsset.purchasePrice;
-      const gain = currentValue - purchaseValue;
-      const gainPercent = purchaseValue > 0 ? ((currentValue - purchaseValue) / purchaseValue) * 100 : 0;
-      
-      const finalAsset = {
-        ...updatedAsset,
-        purchaseCurrency: finalPurchaseCurrency, // Ensure purchaseCurrency is USD for crypto
-        currentPrice,
-        currentCurrency,
-        currentValue,
-        currentValueInTRY,
-        gainInTRY,
-        gain,
-        gainPercent,
-      };
-
-      const updatedAssets = assets.map(asset => 
+      const updatedAssets = assets.map((asset) =>
         asset.id === editingAsset.id ? finalAsset : asset
       );
       setAssets(updatedAssets);
-      calculateTotals(updatedAssets, false);
+      applyLocalPortfolioSummary(updatedAssets);
       saveAssetsToStorage(updatedAssets);
-
-      // If symbol or type changed, fetch new price (pass all assets to ensure state is correct)
-      if (needsPriceUpdate) {
-        console.log(`🔄 Symbol or type changed, fetching new price for ${finalAsset.type}:${finalAsset.symbol}`);
-        await updatePrices(updatedAssets);
-      }
 
       toast.show(t('portfolio.assetUpdated') || 'Asset updated successfully', 'success');
       resetForm();
@@ -1515,8 +1692,7 @@ export default function PortfolioPage() {
       // Always derive from latest state so the final item can clear to []
       setAssets((prev) => {
         const updatedAssets = prev.filter((asset) => asset.id !== deletingId);
-        calculateTotals(updatedAssets, false);
-        calculateTotalPurchaseValueAtCurrentBuyPrice(updatedAssets);
+        applyLocalPortfolioSummary(updatedAssets);
         saveAssetsToStorage(updatedAssets);
         return updatedAssets;
       });
@@ -1544,6 +1720,68 @@ export default function PortfolioPage() {
     }
   };
 
+  const syncPortfolioToDatabase = async () => {
+    if (!isApproved || syncingPortfolio) return;
+    setSyncingPortfolio(true);
+    try {
+      const token = await getIdToken();
+      if (!token) {
+        toast.show(t('portfolio.syncError'), 'error');
+        return;
+      }
+      const res = await fetch('/api/portfolio/sync', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${token}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ assets }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(typeof data?.error === 'string' ? data.error : 'sync failed');
+      }
+      toast.show(t('portfolio.syncSuccess'), 'success');
+    } catch (error) {
+      console.error('Portfolio sync failed:', error);
+      toast.show(t('portfolio.syncError'), 'error');
+    } finally {
+      setSyncingPortfolio(false);
+    }
+  };
+
+  const declineCloudPull = () => {
+    if (user?.uid && typeof window !== 'undefined') {
+      sessionStorage.setItem(`portfolio_cloud_pull_declined_${user.uid}`, '1');
+    }
+    setShowCloudPullModal(false);
+    setPendingCloudAssets(null);
+    setPendingCloudNewCount(0);
+  };
+
+  const acceptCloudPull = async () => {
+    if (!pendingCloudAssets?.length || pullingCloudAssets) return;
+    setPullingCloudAssets(true);
+    try {
+      const merged = mergePortfolioAssetsKeepExisting(assets, pendingCloudAssets);
+      const withGains = await calculateAssetGains(await fixCryptoAssets(merged));
+      setAssets(withGains);
+      calculateTotals(withGains, false);
+      calculateTotalPurchaseValueAtCurrentBuyPrice(withGains);
+      saveAssetsToStorage(withGains);
+      queryClient.setQueryData(['assets'], { assets: withGains });
+      setShowCloudPullModal(false);
+      setPendingCloudAssets(null);
+      setPendingCloudNewCount(0);
+      toast.show(t('portfolio.cloudPullSuccess'), 'success');
+    } catch (error) {
+      console.error('Cloud pull apply failed:', error);
+      toast.show(t('portfolio.cloudPullError'), 'error');
+    } finally {
+      setPullingCloudAssets(false);
+    }
+  };
+
   const handleImportFileSelected = async (event: ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
     // Allow re-selecting the same file later
@@ -1567,10 +1805,15 @@ export default function PortfolioPage() {
   const applyImportedAssets = async (mode: PortfolioImportMode) => {
     if (!pendingImportAssets) return;
 
-    const nextAssets =
+    let nextAssets =
       mode === 'replace'
         ? pendingImportAssets
         : mergePortfolioAssets(assets, pendingImportAssets);
+
+    if (nextAssets.length > maxAssetsAllowed) {
+      toast.show(t('auth.limitMaxAssets'), 'error');
+      return;
+    }
 
     const withGains = await calculateAssetGains(await fixCryptoAssets(nextAssets));
     setAssets(withGains);
@@ -1585,17 +1828,34 @@ export default function PortfolioPage() {
       t('portfolio.importSuccess').replace('{count}', String(withGains.length)),
       'success'
     );
-
-    // Refresh prices in background when possible
-    try {
-      await updatePrices(withGains);
-    } catch (error) {
-      console.warn('Price refresh after import failed:', error);
-    }
   };
 
-  const handleRefreshPrices = () => {
-    updatePrices(assets);
+  const handleRefreshPrices = async () => {
+    if (priceRefreshUsedToday) {
+      toast.show(t('auth.limitPriceRefresh'), 'error');
+      return;
+    }
+    await updatePrices(assets);
+    if (user && !isAdmin) {
+      try {
+        await markPriceRefreshed();
+      } catch (error) {
+        console.warn('Failed to persist price refresh quota:', error);
+      }
+    } else if (!user) {
+      const todayKey = localCalendarDateKey();
+      const nextCount = isSameCalendarDay(guestPriceRefreshDate)
+        ? guestPriceRefreshCount + 1
+        : 1;
+      try {
+        localStorage.setItem(GUEST_PRICE_REFRESH_DATE_KEY, todayKey);
+        localStorage.setItem(GUEST_PRICE_REFRESH_COUNT_KEY, String(nextCount));
+      } catch {
+        // ignore
+      }
+      setGuestPriceRefreshDate(todayKey);
+      setGuestPriceRefreshCount(nextCount);
+    }
   };
 
   const getDefaultsForAssetType = (type: string) => {
@@ -2182,70 +2442,278 @@ export default function PortfolioPage() {
     return labels[type] || type.toUpperCase();
   }, [t]);
 
-  // Filter and sort assets
-  const filteredAndSortedAssets = useMemo(() => {
-    let filtered = assets;
-
-    // Apply search filter
-    if (searchQuery.trim()) {
-      const query = searchQuery.toLowerCase();
-      filtered = assets.filter(
-        (asset) => {
-          const assetTypeLabel = getAssetTypeLabel(asset.type).toLowerCase();
-          return (
-            asset.name.toLowerCase().includes(query) ||
-            asset.symbol.toLowerCase().includes(query) ||
-            asset.type.toLowerCase().includes(query) ||
-            assetTypeLabel.includes(query)
-          );
-        }
-      );
+  const getAssetTypeIcon = useCallback((type: string, className = 'w-4 h-4') => {
+    const props = {
+      className,
+      fill: 'none' as const,
+      stroke: 'currentColor',
+      viewBox: '0 0 24 24',
+      'aria-hidden': true as const,
+    };
+    const key = type.toLowerCase();
+    switch (key) {
+      case 'stock':
+        return (
+          <svg {...props}>
+            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 17l6-6 4 4 7-8" />
+            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M14 7h6v6" />
+          </svg>
+        );
+      case 'gold':
+        return (
+          <svg {...props}>
+            {/* gold bar / külçe */}
+            <path
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              strokeWidth={2}
+              d="M6 10l2-3h8l2 3v7a1 1 0 01-1 1H7a1 1 0 01-1-1v-7z"
+            />
+            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 7h8" />
+            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.75} d="M9.5 13h5M12 11v4" />
+          </svg>
+        );
+      case 'silver':
+        return (
+          <svg {...props}>
+            <circle cx="12" cy="12" r="7" strokeWidth={2} />
+            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 9v6M9.5 12h5" />
+          </svg>
+        );
+      case 'currency':
+        return (
+          <svg {...props}>
+            <circle cx="12" cy="12" r="8" strokeWidth={2} />
+            <path
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              strokeWidth={2}
+              d="M12 7v10M9.5 9.5c.5-.8 1.4-1.3 2.5-1.3 1.5 0 2.5.8 2.5 2s-1 2-2.5 2h-1c-1.5 0-2.5.8-2.5 2s1 2 2.5 2c1.1 0 2-.5 2.5-1.3"
+            />
+          </svg>
+        );
+      case 'cash':
+        return (
+          <svg {...props}>
+            <rect x="3" y="6" width="18" height="12" rx="2" strokeWidth={2} />
+            <circle cx="12" cy="12" r="2.5" strokeWidth={2} />
+            <path strokeLinecap="round" strokeWidth={2} d="M7 12h.01M17 12h.01" />
+          </svg>
+        );
+      case 'fund':
+        return (
+          <svg {...props}>
+            <path
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              strokeWidth={2}
+              d="M4 19V9l4 3 4-6 4 5 4-3v11H4z"
+            />
+          </svg>
+        );
+      case 'crypto':
+        return (
+          <svg {...props}>
+            <circle cx="12" cy="12" r="8" strokeWidth={2} />
+            <path
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              strokeWidth={2}
+              d="M10 8h3.5a2 2 0 010 4H10V8zm0 4h4a2 2 0 010 4H10v-4zM11 7v1m0 8v1M13 7v1m0 8v1"
+            />
+          </svg>
+        );
+      default:
+        return (
+          <svg {...props}>
+            <path
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              strokeWidth={2}
+              d="M7 7h10v10H7zM9 3v4M15 3v4M9 17v4M15 17v4M3 9h4M3 15h4M17 9h4M17 15h4"
+            />
+          </svg>
+        );
     }
+  }, []);
 
-    // Apply sorting
-    const sorted = [...filtered].sort((a, b) => {
+  const purchaseDateMs = useCallback((dateStr?: string) => {
+    if (!dateStr) return 0;
+    const t = new Date(
+      /^\d{4}-\d{2}-\d{2}$/.test(dateStr) ? `${dateStr}T00:00:00` : dateStr
+    ).getTime();
+    return Number.isFinite(t) ? t : 0;
+  }, []);
+
+  const compareAssets = useCallback(
+    (a: Asset, b: Asset, withinGroup = false) => {
       let comparison = 0;
 
       switch (sortBy) {
         case 'name':
-          comparison = a.name.localeCompare(b.name);
+          // Grouped view: sort by symbol inside the type group
+          if (withinGroup) {
+            comparison =
+              a.symbol.localeCompare(b.symbol, language === 'tr' ? 'tr' : 'en', {
+                sensitivity: 'base',
+              }) ||
+              a.name.localeCompare(b.name, language === 'tr' ? 'tr' : 'en', {
+                sensitivity: 'base',
+              });
+          } else {
+            comparison = a.name.localeCompare(b.name, language === 'tr' ? 'tr' : 'en', {
+              sensitivity: 'base',
+            });
+          }
           break;
         case 'gainPercent':
-          comparison = a.gainPercent - b.gainPercent;
+          comparison = (a.gainPercent || 0) - (b.gainPercent || 0);
           break;
         case 'currentValue':
-          comparison = a.currentValueInTRY - b.currentValueInTRY;
+          comparison = (a.currentValueInTRY || 0) - (b.currentValueInTRY || 0);
           break;
         case 'type':
-          comparison = a.type.localeCompare(b.type);
+          comparison = getAssetTypeLabel(a.type).localeCompare(
+            getAssetTypeLabel(b.type),
+            language === 'tr' ? 'tr' : 'en'
+          );
           break;
-        case 'purchaseDate': {
-          const dateA = a.purchaseDate
-            ? new Date(
-                /^\d{4}-\d{2}-\d{2}$/.test(a.purchaseDate)
-                  ? `${a.purchaseDate}T00:00:00`
-                  : a.purchaseDate
-              ).getTime()
-            : 0;
-          const dateB = b.purchaseDate
-            ? new Date(
-                /^\d{4}-\d{2}-\d{2}$/.test(b.purchaseDate)
-                  ? `${b.purchaseDate}T00:00:00`
-                  : b.purchaseDate
-              ).getTime()
-            : 0;
-          comparison = (Number.isFinite(dateA) ? dateA : 0) - (Number.isFinite(dateB) ? dateB : 0);
+        case 'purchaseDate':
+          comparison = purchaseDateMs(a.purchaseDate) - purchaseDateMs(b.purchaseDate);
           break;
-        }
         default:
           comparison = 0;
       }
 
       return sortOrder === 'asc' ? comparison : -comparison;
+    },
+    [sortBy, sortOrder, language, getAssetTypeLabel, purchaseDateMs]
+  );
+
+  const groupSortMetric = useCallback(
+    (typeKey: string, list: Asset[]): number | string => {
+      switch (sortBy) {
+        case 'name':
+        case 'type':
+          return getAssetTypeLabel(typeKey).toLocaleLowerCase(language === 'tr' ? 'tr' : 'en');
+        case 'gainPercent': {
+          const gain = list.reduce((s, a) => s + (a.gainInTRY || 0), 0);
+          const value = list.reduce((s, a) => s + (a.currentValueInTRY || 0), 0);
+          const cost = value - gain;
+          return cost > 0 ? gain / cost : 0;
+        }
+        case 'currentValue':
+          return list.reduce((s, a) => s + (a.currentValueInTRY || 0), 0);
+        case 'purchaseDate': {
+          const times = list.map((a) => purchaseDateMs(a.purchaseDate)).filter((t) => t > 0);
+          if (times.length === 0) return 0;
+          return Math.min(...times);
+        }
+        default:
+          return 0;
+      }
+    },
+    [sortBy, getAssetTypeLabel, language, purchaseDateMs]
+  );
+
+  // Filter and sort assets (flat list when not grouped)
+  const filteredAndSortedAssets = useMemo(() => {
+    let filtered = assets;
+
+    if (searchQuery.trim()) {
+      const query = searchQuery.toLowerCase();
+      filtered = assets.filter((asset) => {
+        const assetTypeLabel = getAssetTypeLabel(asset.type).toLowerCase();
+        return (
+          asset.name.toLowerCase().includes(query) ||
+          asset.symbol.toLowerCase().includes(query) ||
+          asset.type.toLowerCase().includes(query) ||
+          assetTypeLabel.includes(query)
+        );
+      });
+    }
+
+    return [...filtered].sort((a, b) => compareAssets(a, b, false));
+  }, [assets, searchQuery, compareAssets, getAssetTypeLabel]);
+
+  const TYPE_GROUP_ORDER = ['stock', 'fund', 'crypto', 'gold', 'silver', 'currency', 'cash'] as const;
+
+  const groupedAssets = useMemo(() => {
+    if (!groupByType) return null;
+
+    // Search-filtered only; sort is applied per group + across groups by aggregate
+    let filtered = assets;
+    if (searchQuery.trim()) {
+      const query = searchQuery.toLowerCase();
+      filtered = assets.filter((asset) => {
+        const assetTypeLabel = getAssetTypeLabel(asset.type).toLowerCase();
+        return (
+          asset.name.toLowerCase().includes(query) ||
+          asset.symbol.toLowerCase().includes(query) ||
+          asset.type.toLowerCase().includes(query) ||
+          assetTypeLabel.includes(query)
+        );
+      });
+    }
+
+    const map = new Map<string, Asset[]>();
+    for (const asset of filtered) {
+      const key = (asset.type || 'other').toLowerCase();
+      const list = map.get(key);
+      if (list) list.push(asset);
+      else map.set(key, [asset]);
+    }
+
+    const locale = language === 'tr' ? 'tr' : 'en';
+    const groups = Array.from(map.entries()).map(([type, list]) => {
+      const sortedInside = [...list].sort((a, b) => compareAssets(a, b, true));
+      return {
+        type,
+        label: getAssetTypeLabel(type),
+        assets: sortedInside,
+        totalValueInTRY: sortedInside.reduce((s, a) => s + (a.currentValueInTRY || 0), 0),
+        totalGainInTRY: sortedInside.reduce((s, a) => s + (a.gainInTRY || 0), 0),
+        metric: groupSortMetric(type, sortedInside),
+      };
     });
 
-    return sorted;
-  }, [assets, searchQuery, sortBy, sortOrder, getAssetTypeLabel]);
+    groups.sort((ga, gb) => {
+      const ma = ga.metric;
+      const mb = gb.metric;
+      let comparison = 0;
+      if (typeof ma === 'string' && typeof mb === 'string') {
+        comparison = ma.localeCompare(mb, locale, { sensitivity: 'base' });
+      } else {
+        comparison = Number(ma) - Number(mb);
+      }
+      if (comparison === 0) {
+        const ia = TYPE_GROUP_ORDER.indexOf(ga.type as (typeof TYPE_GROUP_ORDER)[number]);
+        const ib = TYPE_GROUP_ORDER.indexOf(gb.type as (typeof TYPE_GROUP_ORDER)[number]);
+        const ra = ia === -1 ? 999 : ia;
+        const rb = ib === -1 ? 999 : ib;
+        if (ra !== rb) return ra - rb;
+        return ga.label.localeCompare(gb.label, locale);
+      }
+      return sortOrder === 'asc' ? comparison : -comparison;
+    });
+
+    return groups.map(({ type, label, assets: groupList, totalValueInTRY, totalGainInTRY }) => ({
+      type,
+      label,
+      assets: groupList,
+      totalValueInTRY,
+      totalGainInTRY,
+    }));
+  }, [
+    groupByType,
+    assets,
+    searchQuery,
+    compareAssets,
+    groupSortMetric,
+    getAssetTypeLabel,
+    language,
+    sortOrder,
+  ]);
 
   const formatCurrency = useCallback((value: number, currency: string = 'TRY') => {
     // Convert to selected currency if needed
@@ -2302,28 +2770,13 @@ export default function PortfolioPage() {
           <h1 className="text-3xl font-bold text-gray-900 dark:text-gray-100">
             {t('portfolio.title')}
           </h1>
-          <div className="flex items-center gap-3">
-            <button
-              onClick={handleRefreshPrices}
-              disabled={updatingPrices}
-              className="px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors text-sm font-medium disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-2"
-            >
-              {updatingPrices ? (
-                <>
-                  <svg className="animate-spin h-4 w-4" fill="none" viewBox="0 0 24 24">
-                    <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"></circle>
-                    <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
-                  </svg>
-                  {t('common.loading')}
-                </>
-              ) : (
-                <>
-                  🔄 {t('portfolio.currentPrice')}
-                </>
-              )}
-            </button>
-          </div>
         </div>
+
+        {isLimitedUser && (
+          <div className="mb-6 rounded-xl border border-amber-200 dark:border-amber-800/60 bg-amber-50 dark:bg-amber-900/20 px-4 py-3 text-sm text-amber-900 dark:text-amber-100">
+            {!user ? t('auth.guestBanner') : t('auth.pendingBanner')}
+          </div>
+        )}
           
         {/* Loading Overlay for Price Update */}
         {updatingPrices && (
@@ -2400,22 +2853,22 @@ export default function PortfolioPage() {
           </div>
         )}
 
-        {/* Summary Cards */}
-        <div className="grid grid-cols-1 md:grid-cols-4 gap-6 mb-8">
-          <div className="bg-white dark:bg-gray-800 rounded-xl p-6 shadow-sm">
-            <div className="text-sm font-medium text-gray-600 dark:text-gray-400 mb-2">
+        {/* Summary Cards — value size scales down on narrower viewports */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4 lg:gap-6 mb-8">
+          <div className="bg-white dark:bg-gray-800 rounded-xl p-4 sm:p-5 lg:p-6 shadow-sm min-w-0">
+            <div className="text-xs sm:text-sm font-medium text-gray-600 dark:text-gray-400 mb-1.5 sm:mb-2 leading-snug">
               {t('portfolio.totalPortfolioValue')}
             </div>
-            <div className="text-3xl font-bold text-gray-900 dark:text-gray-100">
+            <div className="text-xl sm:text-2xl lg:text-3xl font-bold text-gray-900 dark:text-gray-100 tabular-nums break-words leading-tight">
               {formatCurrency(totalValue, 'TRY')}
             </div>
           </div>
-          <div className="bg-white dark:bg-gray-800 rounded-xl p-6 shadow-sm">
-            <div className="text-sm font-medium text-gray-600 dark:text-gray-400 mb-2">
+          <div className="bg-white dark:bg-gray-800 rounded-xl p-4 sm:p-5 lg:p-6 shadow-sm min-w-0">
+            <div className="text-xs sm:text-sm font-medium text-gray-600 dark:text-gray-400 mb-1.5 sm:mb-2 leading-snug">
               {t('portfolio.totalGainLoss')}
             </div>
             <div
-              className={`text-3xl font-bold ${
+              className={`text-xl sm:text-2xl lg:text-3xl font-bold tabular-nums break-words leading-tight ${
                 totalGain >= 0 ? 'text-green-600 dark:text-green-400' : 'text-red-600 dark:text-red-400'
               }`}
             >
@@ -2423,7 +2876,7 @@ export default function PortfolioPage() {
               {formatCurrency(totalGain, 'TRY')}
             </div>
             <div
-              className={`text-sm mt-1 ${
+              className={`text-xs sm:text-sm mt-1 tabular-nums ${
                 totalGainPercent >= 0 ? 'text-green-600 dark:text-green-400' : 'text-red-600 dark:text-red-400'
               }`}
             >
@@ -2431,19 +2884,19 @@ export default function PortfolioPage() {
               {totalGainPercent.toFixed(2)}%
             </div>
           </div>
-          <div className="bg-white dark:bg-gray-800 rounded-xl p-6 shadow-sm">
-            <div className="text-sm font-medium text-gray-600 dark:text-gray-400 mb-2">
+          <div className="bg-white dark:bg-gray-800 rounded-xl p-4 sm:p-5 lg:p-6 shadow-sm min-w-0">
+            <div className="text-xs sm:text-sm font-medium text-gray-600 dark:text-gray-400 mb-1.5 sm:mb-2 leading-snug">
               {t('portfolio.totalAssets')}
             </div>
-            <div className="text-3xl font-bold text-gray-900 dark:text-gray-100">
+            <div className="text-xl sm:text-2xl lg:text-3xl font-bold text-gray-900 dark:text-gray-100 tabular-nums leading-tight">
               {assets.length}
             </div>
           </div>
-          <div className="bg-white dark:bg-gray-800 rounded-xl p-6 shadow-sm">
-            <div className="text-sm font-medium text-gray-600 dark:text-gray-400 mb-2">
+          <div className="bg-white dark:bg-gray-800 rounded-xl p-4 sm:p-5 lg:p-6 shadow-sm min-w-0">
+            <div className="text-xs sm:text-sm font-medium text-gray-600 dark:text-gray-400 mb-1.5 sm:mb-2 leading-snug">
               {t('portfolio.totalPurchaseValueAtCurrentBuyPrice')}
             </div>
-            <div className="text-3xl font-bold text-gray-900 dark:text-gray-100">
+            <div className="text-xl sm:text-2xl lg:text-3xl font-bold text-gray-900 dark:text-gray-100 tabular-nums break-words leading-tight">
               {formatCurrency(totalPurchaseValueAtCurrentBuyPrice, 'TRY')}
             </div>
           </div>
@@ -2451,125 +2904,213 @@ export default function PortfolioPage() {
 
         {/* Assets Table */}
         <div className="bg-white dark:bg-gray-800 rounded-xl shadow-sm overflow-hidden">
-          <div className="px-6 pt-6 pb-4 border-b border-gray-200 dark:border-gray-700">
-            <div className="flex items-center justify-between mb-6 gap-3 flex-wrap">
-              <h2 className="text-xl font-semibold text-gray-900 dark:text-gray-100">
+          <div className="px-6 pt-5 pb-4 border-b border-gray-200 dark:border-gray-700 space-y-3">
+            <input
+              ref={importFileInputRef}
+              type="file"
+              accept="application/json,.json"
+              className="hidden"
+              onChange={handleImportFileSelected}
+            />
+
+            {/*
+              Row 1: Varlıklar (section title)
+              Row 2: Güncel Fiyat (left) | [DB][menü][Varlık Ekle] (right)
+              Row 3: Arama (left) | [sıralama][↑↓][grup] (right)
+            */}
+            <div className="space-y-4">
+              <h2 className="text-2xl font-semibold text-gray-900 dark:text-gray-100 leading-tight -mt-0.5">
                 {t('portfolio.assets')}
               </h2>
-              <div className="flex items-center gap-2 flex-wrap">
-                <input
-                  ref={importFileInputRef}
-                  type="file"
-                  accept="application/json,.json"
-                  className="hidden"
-                  onChange={handleImportFileSelected}
-                />
-                <div className="relative" ref={assetsMenuRef}>
+
+              <div className="grid grid-cols-1 md:grid-cols-[minmax(0,1fr)_19.5rem] gap-x-3 gap-y-2 items-center">
+                <div className="flex items-center justify-start min-w-0">
                   <button
                     type="button"
-                    onClick={() => setShowAssetsMenu((open) => !open)}
-                    className={`h-10 w-10 inline-flex items-center justify-center rounded-lg border transition-colors ${
-                      showAssetsMenu
-                        ? 'border-sky-400 bg-sky-50 text-sky-700 dark:border-sky-500 dark:bg-sky-950/50 dark:text-sky-300'
-                        : 'border-slate-300 dark:border-slate-600 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-700'
+                    onClick={handleRefreshPrices}
+                    disabled={updatingPrices || priceRefreshBlocked || assets.length === 0}
+                    title={
+                      priceRefreshUsedToday
+                        ? t('auth.limitPriceRefresh')
+                        : Number.isFinite(dailyValuationLimit)
+                          ? `${t('portfolio.refreshPricesHint')} (${priceRefreshCountToday}/${dailyValuationLimit})`
+                          : t('portfolio.refreshPricesHint')
+                    }
+                    aria-label={t('portfolio.refreshPrices')}
+                    className={`h-10 inline-flex items-center gap-1.5 rounded-lg border-2 px-3 text-sm font-medium transition-colors disabled:opacity-50 disabled:cursor-not-allowed shrink-0 ${
+                      updatingPrices
+                        ? 'border-sky-500 bg-sky-500 text-white dark:border-sky-400 dark:bg-sky-500'
+                        : 'border-sky-500 text-sky-700 bg-transparent dark:border-sky-400 dark:text-sky-300 hover:bg-sky-500 hover:text-white dark:hover:bg-sky-500 dark:hover:text-white'
                     }`}
-                    aria-haspopup="menu"
-                    aria-expanded={showAssetsMenu}
-                    aria-label={t('portfolio.assetsMenu') || 'Varlık menüsü'}
-                    title={t('portfolio.assetsMenu') || 'Varlık menüsü'}
                   >
-                    <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden>
-                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 7h16M4 12h16M4 17h16" />
-                    </svg>
+                    {updatingPrices ? (
+                      <svg className="h-4 w-4 animate-spin shrink-0" fill="none" viewBox="0 0 24 24" aria-hidden>
+                        <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
+                        <path
+                          className="opacity-75"
+                          fill="currentColor"
+                          d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"
+                        />
+                      </svg>
+                    ) : (
+                      <svg className="h-4 w-4 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden>
+                        <path
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                          strokeWidth={2}
+                          d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"
+                        />
+                      </svg>
+                    )}
+                    <span className="whitespace-nowrap">
+                      {updatingPrices ? t('common.loading') : t('portfolio.refreshPrices')}
+                    </span>
                   </button>
-                  {showAssetsMenu && (
-                    <div
-                      role="menu"
-                      className="absolute right-0 top-[calc(100%+0.4rem)] z-40 min-w-[12.5rem] rounded-xl border border-slate-200 dark:border-slate-600 bg-white dark:bg-slate-800 shadow-lg shadow-slate-900/10 overflow-hidden animate-fade-in"
-                    >
-                      <button
-                        type="button"
-                        role="menuitem"
-                        onClick={() => {
-                          setShowAssetsMenu(false);
-                          handleExportAssets();
-                        }}
-                        className="w-full flex items-center gap-2.5 px-3.5 py-2.5 text-sm text-left text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700/80 transition-colors"
-                      >
-                        <svg className="w-4 h-4 shrink-0 text-sky-600 dark:text-sky-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 16v2a2 2 0 002 2h12a2 2 0 002-2v-2M7 10l5 5m0 0l5-5m-5 5V4" />
-                        </svg>
-                        {t('portfolio.exportAssets')}
-                      </button>
-                      <button
-                        type="button"
-                        role="menuitem"
-                        onClick={() => {
-                          setShowAssetsMenu(false);
-                          importFileInputRef.current?.click();
-                        }}
-                        className="w-full flex items-center gap-2.5 px-3.5 py-2.5 text-sm text-left text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700/80 transition-colors border-t border-slate-100 dark:border-slate-700"
-                      >
-                        <svg className="w-4 h-4 shrink-0 text-amber-600 dark:text-amber-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 8V6a2 2 0 012-2h12a2 2 0 012 2v2M7 14l5-5m0 0l5 5m-5-5v12" />
-                        </svg>
-                        {t('portfolio.importAssets')}
-                      </button>
-                    </div>
-                  )}
                 </div>
-                <button
-                  onClick={() => {
-                    resetForm();
-                    setShowAddModal(true);
-                    setShowAssetsMenu(false);
-                    setFundSearchQuery('');
-                    setFundSuggestions([]);
-                    setShowFundSuggestions(false);
-                  }}
-                  className="px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors font-medium flex items-center gap-2 shadow-sm hover:shadow-md"
-                >
-                  <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4v16m8-8H4" />
-                  </svg>
-                  {t('portfolio.addAsset')}
-                </button>
-              </div>
-            </div>
-            
-            {/* Search and Sort Controls */}
-            <div className="mt-4 mb-6">
-              <div className="flex items-center gap-4">
-                {/* Search Input */}
-                <div className="flex-1 flex items-center">
-                  <div className="flex items-center justify-center text-gray-400 h-10 mr-[10px]">
+
+                {/* Top-right rail: icons + stretched Add — same width as sort rail */}
+                <div className="grid grid-cols-[2.5rem_2.5rem_minmax(0,1fr)] gap-2 w-full max-w-[19.5rem] md:max-w-none justify-self-end">
+                  {isApproved ? (
+                    <button
+                      type="button"
+                      onClick={syncPortfolioToDatabase}
+                      disabled={syncingPortfolio}
+                      aria-label={t('portfolio.syncToDatabase')}
+                      title={t('portfolio.syncToDatabase')}
+                      className={`h-10 w-10 inline-flex items-center justify-center rounded-lg border transition-colors disabled:opacity-60 disabled:cursor-wait ${
+                        syncingPortfolio
+                          ? 'border-emerald-400 bg-emerald-50 text-emerald-700 dark:border-emerald-500 dark:bg-emerald-950/40 dark:text-emerald-300'
+                          : 'border-slate-300 dark:border-slate-600 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-700 hover:border-emerald-400 hover:text-emerald-700 dark:hover:border-emerald-500 dark:hover:text-emerald-300'
+                      }`}
+                    >
+                      {syncingPortfolio ? (
+                        <svg className="w-5 h-5 animate-spin" fill="none" viewBox="0 0 24 24" aria-hidden>
+                          <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
+                          <path
+                            className="opacity-75"
+                            fill="currentColor"
+                            d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"
+                          />
+                        </svg>
+                      ) : (
+                        <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden>
+                          <ellipse cx="12" cy="5" rx="7" ry="2.5" strokeWidth={1.75} />
+                          <path strokeLinecap="round" strokeWidth={1.75} d="M5 5v4.5c0 1.38 3.13 2.5 7 2.5s7-1.12 7-2.5V5" />
+                          <path strokeLinecap="round" strokeWidth={1.75} d="M5 9.5V14c0 1.38 3.13 2.5 7 2.5s7-1.12 7-2.5V9.5" />
+                          <path strokeLinecap="round" strokeWidth={1.75} d="M5 14v4.5c0 1.38 3.13 2.5 7 2.5s7-1.12 7-2.5V14" />
+                        </svg>
+                      )}
+                    </button>
+                  ) : (
+                    <div className="h-10 w-10" aria-hidden />
+                  )}
+                  <div className="relative" ref={assetsMenuRef}>
+                    <button
+                      type="button"
+                      onClick={() => setShowAssetsMenu((open) => !open)}
+                      className={`h-10 w-10 inline-flex items-center justify-center rounded-lg border transition-colors ${
+                        showAssetsMenu
+                          ? 'border-sky-400 bg-sky-50 text-sky-700 dark:border-sky-500 dark:bg-sky-950/50 dark:text-sky-300'
+                          : 'border-slate-300 dark:border-slate-600 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-700'
+                      }`}
+                      aria-haspopup="menu"
+                      aria-expanded={showAssetsMenu}
+                      aria-label={t('portfolio.assetsMenu') || 'Varlık menüsü'}
+                      title={t('portfolio.assetsMenu') || 'Varlık menüsü'}
+                    >
+                      <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden>
+                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 7h16M4 12h16M4 17h16" />
+                      </svg>
+                    </button>
+                    {showAssetsMenu && (
+                      <div
+                        role="menu"
+                        className="absolute right-0 top-[calc(100%+0.4rem)] z-40 min-w-[12.5rem] rounded-xl border border-slate-200 dark:border-slate-600 bg-white dark:bg-slate-800 shadow-lg shadow-slate-900/10 overflow-hidden animate-fade-in"
+                      >
+                        <button
+                          type="button"
+                          role="menuitem"
+                          onClick={() => {
+                            setShowAssetsMenu(false);
+                            handleExportAssets();
+                          }}
+                          className="w-full flex items-center gap-2.5 px-3.5 py-2.5 text-sm text-left text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700/80 transition-colors"
+                        >
+                          <svg className="w-4 h-4 shrink-0 text-sky-600 dark:text-sky-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 16v2a2 2 0 002 2h12a2 2 0 002-2v-2M7 10l5 5m0 0l5-5m-5 5V4" />
+                          </svg>
+                          {t('portfolio.exportAssets')}
+                        </button>
+                        <button
+                          type="button"
+                          role="menuitem"
+                          onClick={() => {
+                            setShowAssetsMenu(false);
+                            importFileInputRef.current?.click();
+                          }}
+                          className="w-full flex items-center gap-2.5 px-3.5 py-2.5 text-sm text-left text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700/80 transition-colors border-t border-slate-100 dark:border-slate-700"
+                        >
+                          <svg className="w-4 h-4 shrink-0 text-amber-600 dark:text-amber-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 8V6a2 2 0 012-2h12a2 2 0 012 2v2M7 14l5-5m0 0l5 5m-5-5v12" />
+                          </svg>
+                          {t('portfolio.importAssets')}
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (atPendingAssetLimit) {
+                        toast.show(t('auth.limitMaxAssets'), 'error');
+                        return;
+                      }
+                      resetForm();
+                      setShowAddModal(true);
+                      setShowAssetsMenu(false);
+                      setFundSearchQuery('');
+                      setFundSuggestions([]);
+                      setShowFundSuggestions(false);
+                    }}
+                    disabled={atPendingAssetLimit}
+                    title={atPendingAssetLimit ? t('auth.limitMaxAssets') : t('portfolio.addAsset')}
+                    className="h-10 w-full min-w-0 px-3 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors text-sm font-medium inline-flex items-center justify-center gap-1.5 shadow-sm hover:shadow-md disabled:opacity-50 disabled:cursor-not-allowed"
+                  >
+                    <svg className="w-4 h-4 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4v16m8-8H4" />
+                    </svg>
+                    <span className="whitespace-nowrap truncate">{t('portfolio.addAsset')}</span>
+                  </button>
+                </div>
+
+                <div className="relative min-w-0 w-full">
+                  <div className="pointer-events-none absolute inset-y-0 left-3 flex items-center text-gray-400">
                     <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                       <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
                     </svg>
                   </div>
-                  <div className="flex-1 relative">
-                    <input
-                      type="text"
-                      value={searchQuery}
-                      onChange={(e) => setSearchQuery(e.target.value)}
-                      placeholder={t('portfolio.searchAssets') || 'Varlık ara... (isim, sembol, tip)'}
-                      className="w-full h-10 pl-4 pr-4 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 bg-white dark:bg-gray-700 text-gray-900 dark:text-gray-100"
-                    />
-                    {searchQuery && (
-                      <button
-                        onClick={() => setSearchQuery('')}
-                        className="absolute right-3 top-1/2 transform -translate-y-1/2 text-gray-400 hover:text-gray-600 dark:hover:text-gray-300"
-                      >
-                        <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
-                        </svg>
-                      </button>
-                    )}
-                  </div>
+                  <input
+                    type="text"
+                    value={searchQuery}
+                    onChange={(e) => setSearchQuery(e.target.value)}
+                    placeholder={t('portfolio.searchAssets') || 'Varlık ara... (isim, sembol, tip)'}
+                    className="w-full h-10 pl-10 pr-10 border border-slate-300 dark:border-slate-600 rounded-lg focus:ring-2 focus:ring-sky-500 focus:border-sky-500 bg-white dark:bg-gray-700 text-gray-900 dark:text-gray-100"
+                  />
+                  {searchQuery && (
+                    <button
+                      type="button"
+                      onClick={() => setSearchQuery('')}
+                      className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600 dark:hover:text-gray-300"
+                    >
+                      <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
+                      </svg>
+                    </button>
+                  )}
                 </div>
-                
-                {/* Sort Controls */}
-                <div className="flex items-center gap-2">
+
+                {/* Bottom-right rail: sort box fills so its left edge aligns with DB sync */}
+                <div className="grid grid-cols-[minmax(0,1fr)_2.5rem_2.5rem] gap-2 w-full max-w-[19.5rem] md:max-w-none justify-self-end">
                   <FormSelect
                     value={sortBy}
                     onChange={(value) => setSortBy(value as typeof sortBy)}
@@ -2580,11 +3121,12 @@ export default function PortfolioPage() {
                       { value: 'type', label: t('portfolio.sortByType') || 'Tipe Göre' },
                       { value: 'purchaseDate', label: t('portfolio.sortByDate') || 'Tarihe Göre' },
                     ]}
-                    className="min-w-[11rem]"
+                    className="w-full min-w-0"
                   />
                   <button
+                    type="button"
                     onClick={() => setSortOrder(sortOrder === 'asc' ? 'desc' : 'asc')}
-                    className="h-10 w-10 border border-gray-300 dark:border-gray-600 rounded-lg hover:bg-gray-100 dark:hover:bg-gray-700 transition-colors flex items-center justify-center"
+                    className="h-10 w-10 shrink-0 border border-slate-300 dark:border-slate-600 rounded-lg hover:bg-slate-50 dark:hover:bg-slate-700 transition-colors inline-flex items-center justify-center text-slate-700 dark:text-slate-200"
                     title={sortOrder === 'asc' ? (t('portfolio.sortDesc') || 'Azalan') : (t('portfolio.sortAsc') || 'Artan')}
                   >
                     {sortOrder === 'asc' ? (
@@ -2597,24 +3139,58 @@ export default function PortfolioPage() {
                       </svg>
                     )}
                   </button>
+                  <button
+                    type="button"
+                    onClick={() => setGroupByType((on) => !on)}
+                    aria-pressed={groupByType}
+                    aria-label={t('portfolio.groupByType')}
+                    title={groupByType ? t('portfolio.groupByTypeOn') : t('portfolio.groupByType')}
+                    className={`h-10 w-10 shrink-0 rounded-lg border transition-colors inline-flex items-center justify-center ${
+                      groupByType
+                        ? 'border-sky-400 bg-sky-50 text-sky-800 dark:border-sky-500 dark:bg-sky-950/50 dark:text-sky-200'
+                        : 'border-slate-300 dark:border-slate-600 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700'
+                    }`}
+                  >
+                    <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden>
+                      <path
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                        strokeWidth={2}
+                        d="M4 8l8-4 8 4-8 4-8-4z"
+                      />
+                      <path
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                        strokeWidth={2}
+                        d="M4 12l8 4 8-4"
+                      />
+                      <path
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                        strokeWidth={2}
+                        d="M4 16l8 4 8-4"
+                      />
+                    </svg>
+                  </button>
                 </div>
               </div>
-              
-              {/* Results count */}
-              {searchQuery && (
-                <div className="mt-3 text-sm text-gray-600 dark:text-gray-400">
-                  {filteredAndSortedAssets.length} {t('portfolio.results')} {t('portfolio.found') || 'bulundu'}
-                </div>
-              )}
             </div>
+
+            {searchQuery && (
+              <div className="text-sm text-gray-600 dark:text-gray-400">
+                {filteredAndSortedAssets.length} {t('portfolio.results')} {t('portfolio.found') || 'bulundu'}
+              </div>
+            )}
           </div>
           <div className="overflow-x-auto assets-table-scroll nice-scroll">
-            <table className="assets-table w-full">
+            <table className={`assets-table w-full${groupByType ? ' assets-table--grouped' : ''}`}>
               <thead className="bg-gray-50 dark:bg-gray-700">
                 <tr>
-                  <th className="text-left text-xs font-medium text-gray-500 dark:text-gray-300 uppercase">
-                    {t('portfolio.assetType') || 'Varlık Tipi'}
-                  </th>
+                  {!groupByType && (
+                    <th className="text-left text-xs font-medium text-gray-500 dark:text-gray-300 uppercase">
+                      {t('portfolio.assetType') || 'Varlık Tipi'}
+                    </th>
+                  )}
                   <th className="text-left text-xs font-medium text-gray-500 dark:text-gray-300 uppercase">
                     {t('portfolio.asset')}
                   </th>
@@ -2644,7 +3220,7 @@ export default function PortfolioPage() {
               <tbody className="bg-white dark:bg-gray-800 divide-y divide-gray-200 dark:divide-gray-700">
                 {filteredAndSortedAssets.length === 0 ? (
                   <tr>
-                    <td colSpan={9} className="py-8 text-center text-gray-500 dark:text-gray-400">
+                    <td colSpan={groupByType ? 8 : 9} className="py-8 text-center text-gray-500 dark:text-gray-400">
                       {searchQuery ? (
                         <div>
                           <p className="text-lg font-medium mb-2">{t('portfolio.noAssetsFound') || 'Varlık bulunamadı'}</p>
@@ -2667,8 +3243,118 @@ export default function PortfolioPage() {
                     </td>
                   </tr>
                 ) : (
-                  filteredAndSortedAssets.map((asset) => (
-                  <tr key={asset.id} className="hover:bg-gray-50 dark:hover:bg-gray-700 transition-colors">
+                  (groupByType && groupedAssets
+                    ? groupedAssets.flatMap((g) => g.assets)
+                    : filteredAndSortedAssets
+                  ).map((asset, index, list) => {
+                    const prev = index > 0 ? list[index - 1] : null;
+                    const showGroupHeader =
+                      Boolean(groupByType) &&
+                      (!prev || prev.type.toLowerCase() !== asset.type.toLowerCase());
+                    const groupMeta =
+                      showGroupHeader && groupedAssets
+                        ? groupedAssets.find((g) => g.type === asset.type.toLowerCase())
+                        : null;
+                    return (
+                    <Fragment key={asset.id}>
+                      {showGroupHeader && groupMeta && (
+                        <tr className="group-type-header">
+                          <td
+                            colSpan={8}
+                            className="!py-0 !px-0 border-t-2 border-slate-200 dark:border-slate-600"
+                          >
+                            <div
+                              className={`flex flex-wrap items-center gap-x-4 gap-y-1 px-4 py-3 border-l-4 ${
+                                groupMeta.type === 'stock'
+                                  ? 'border-l-blue-500 bg-blue-50/90 dark:bg-blue-950/40'
+                                  : groupMeta.type === 'gold'
+                                  ? 'border-l-yellow-500 bg-yellow-50/90 dark:bg-yellow-950/35'
+                                  : groupMeta.type === 'currency'
+                                  ? 'border-l-green-500 bg-green-50/90 dark:bg-green-950/35'
+                                  : groupMeta.type === 'cash'
+                                  ? 'border-l-indigo-500 bg-indigo-50/90 dark:bg-indigo-950/35'
+                                  : groupMeta.type === 'silver'
+                                  ? 'border-l-slate-400 bg-slate-100/90 dark:bg-slate-800/60'
+                                  : groupMeta.type === 'fund'
+                                  ? 'border-l-purple-500 bg-purple-50/90 dark:bg-purple-950/35'
+                                  : groupMeta.type === 'crypto'
+                                  ? 'border-l-orange-500 bg-orange-50/90 dark:bg-orange-950/35'
+                                  : 'border-l-gray-400 bg-slate-100/90 dark:bg-slate-800/50'
+                              }`}
+                            >
+                              <span
+                                className={`inline-flex items-center justify-center w-8 h-8 rounded-lg shrink-0 ${
+                                  groupMeta.type === 'stock'
+                                    ? 'bg-blue-500/15 text-blue-700 dark:text-blue-300'
+                                    : groupMeta.type === 'gold'
+                                    ? 'bg-yellow-500/20 text-yellow-700 dark:text-yellow-300'
+                                    : groupMeta.type === 'currency'
+                                    ? 'bg-green-500/15 text-green-700 dark:text-green-300'
+                                    : groupMeta.type === 'cash'
+                                    ? 'bg-indigo-500/15 text-indigo-700 dark:text-indigo-300'
+                                    : groupMeta.type === 'silver'
+                                    ? 'bg-slate-500/15 text-slate-700 dark:text-slate-200'
+                                    : groupMeta.type === 'fund'
+                                    ? 'bg-purple-500/15 text-purple-700 dark:text-purple-300'
+                                    : groupMeta.type === 'crypto'
+                                    ? 'bg-orange-500/15 text-orange-700 dark:text-orange-300'
+                                    : 'bg-gray-500/15 text-gray-700 dark:text-gray-200'
+                                }`}
+                                title={groupMeta.label}
+                              >
+                                {getAssetTypeIcon(groupMeta.type, 'w-5 h-5')}
+                              </span>
+                              <span className="text-sm font-bold tracking-wide text-slate-900 dark:text-slate-50">
+                                {groupMeta.label}
+                              </span>
+                              <span className="text-xs font-medium text-slate-600 dark:text-slate-300">
+                                {t('portfolio.groupCount').replace(
+                                  '{count}',
+                                  String(groupMeta.assets.length)
+                                )}
+                              </span>
+                              <span className="text-xs text-slate-600 dark:text-slate-300 sm:ml-auto tabular-nums">
+                                {formatCurrency(groupMeta.totalValueInTRY, 'TRY')}
+                                <span
+                                  className={
+                                    groupMeta.totalGainInTRY >= 0
+                                      ? ' text-green-600 dark:text-green-400'
+                                      : ' text-red-600 dark:text-red-400'
+                                  }
+                                >
+                                  {' '}
+                                  ({groupMeta.totalGainInTRY >= 0 ? '+' : ''}
+                                  {formatCurrency(groupMeta.totalGainInTRY, 'TRY')})
+                                </span>
+                              </span>
+                            </div>
+                          </td>
+                        </tr>
+                      )}
+                  <tr
+                    className={`hover:bg-gray-50 dark:hover:bg-gray-700 transition-colors ${
+                      groupByType
+                        ? `border-l-4 ${
+                            asset.type.toLowerCase() === 'stock'
+                              ? 'border-l-blue-500/40'
+                              : asset.type.toLowerCase() === 'gold'
+                              ? 'border-l-yellow-500/40'
+                              : asset.type.toLowerCase() === 'currency'
+                              ? 'border-l-green-500/40'
+                              : asset.type.toLowerCase() === 'cash'
+                              ? 'border-l-indigo-500/40'
+                              : asset.type.toLowerCase() === 'silver'
+                              ? 'border-l-slate-400/40'
+                              : asset.type.toLowerCase() === 'fund'
+                              ? 'border-l-purple-500/40'
+                              : asset.type.toLowerCase() === 'crypto'
+                              ? 'border-l-orange-500/40'
+                              : 'border-l-gray-400/40'
+                          }`
+                        : ''
+                    }`}
+                  >
+                    {!groupByType && (
                     <td className="whitespace-nowrap">
                       <span
                         className={`inline-flex items-center justify-center px-2.5 py-1 text-xs font-bold rounded-md whitespace-nowrap transition-all duration-200 ${
@@ -2692,6 +3378,7 @@ export default function PortfolioPage() {
                         {getAssetTypeLabel(asset.type)}
                       </span>
                     </td>
+                    )}
                     <td className="assets-table-name">
                       <div className="flex flex-col min-w-0">
                         <div className="name-line text-sm font-medium text-gray-900 dark:text-gray-100" title={asset.name}>
@@ -2856,7 +3543,9 @@ export default function PortfolioPage() {
                       </div>
                     </td>
                   </tr>
-                ))
+                    </Fragment>
+                    );
+                  })
                 )}
               </tbody>
             </table>
@@ -3050,7 +3739,9 @@ export default function PortfolioPage() {
                       <FormSelect
                         value={formData.symbol}
                         onChange={handleGoldSymbolChange}
-                        options={goldTypes.map((goldType) => ({
+                        options={goldTypes
+                          .filter((goldType) => !isSilverGoldListItem(goldType))
+                          .map((goldType) => ({
                           value: goldType.kod,
                           label: goldType.widgetAciklama,
                         }))}
@@ -3545,7 +4236,9 @@ export default function PortfolioPage() {
                       <FormSelect
                         value={formData.symbol}
                         onChange={handleGoldSymbolChange}
-                        options={goldTypes.map((goldType) => ({
+                        options={goldTypes
+                          .filter((goldType) => !isSilverGoldListItem(goldType))
+                          .map((goldType) => ({
                           value: goldType.kod,
                           label: goldType.widgetAciklama,
                         }))}
@@ -3837,6 +4530,41 @@ export default function PortfolioPage() {
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* Cloud pull prompt (merge missing assets from Firebase) */}
+      {showCloudPullModal && pendingCloudAssets && (
+        <div className="fixed inset-0 asset-modal-backdrop flex items-center justify-center z-[9999] p-4">
+          <div className="asset-modal rounded-2xl p-6 max-w-md w-full animate-slide-up">
+            <h2 className="text-xl font-bold text-slate-900 dark:text-slate-50 mb-2">
+              {t('portfolio.cloudPullTitle')}
+            </h2>
+            <p className="text-sm text-slate-600 dark:text-slate-300 mb-2">
+              {t('portfolio.cloudPullDesc')}
+            </p>
+            <p className="text-sm font-medium text-emerald-700 dark:text-emerald-300 mb-5">
+              {t('portfolio.cloudPullNewCount').replace('{count}', String(pendingCloudNewCount))}
+            </p>
+            <div className="flex flex-col sm:flex-row gap-2">
+              <button
+                type="button"
+                onClick={acceptCloudPull}
+                disabled={pullingCloudAssets}
+                className="flex-1 px-4 py-2.5 rounded-xl bg-emerald-600 text-white font-medium hover:bg-emerald-700 transition-colors disabled:opacity-60"
+              >
+                {pullingCloudAssets ? t('portfolio.syncing') : t('portfolio.cloudPullConfirm')}
+              </button>
+              <button
+                type="button"
+                onClick={declineCloudPull}
+                disabled={pullingCloudAssets}
+                className="flex-1 px-4 py-2.5 rounded-xl btn-ghost transition-colors"
+              >
+                {t('portfolio.cloudPullDecline')}
+              </button>
+            </div>
           </div>
         </div>
       )}

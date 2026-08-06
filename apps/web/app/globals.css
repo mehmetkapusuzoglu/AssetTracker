@@ -795,6 +795,10 @@ body {
   max-width: 14rem;
 }
 
+.assets-table.assets-table--grouped .assets-table-name {
+  max-width: 18rem;
+}
+
 .assets-table .assets-table-name .name-line {
   overflow: hidden;
   text-overflow: ellipsis;

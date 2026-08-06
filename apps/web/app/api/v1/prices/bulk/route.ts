@@ -9,9 +9,26 @@ const BIST_API_BASE_URL = process.env.BIST_API_URL || 'https://asset-api-three.v
 const BIST_API_KEY = process.env.BIST_API_KEY || '550e8400-e29b-41d4-a716-446655440000';
 const ALTINKAYNAK_BASE_URL = 'https://static.altinkaynak.com';
 
+type BulkAsset = { type: string; symbol: string };
+
+type AltinItem = {
+  Kod: string;
+  Satis: string;
+  Alis: string;
+  WidgetAciklama: string;
+  MobilAciklama: string;
+};
+
+const parseAltinPrice = (priceStr: string): number =>
+  parseFloat(priceStr.replace(/\./g, '').replace(',', '.'));
+
+function priceKey(type: string, symbol: string): string {
+  return `${type.toUpperCase()}:${symbol.toUpperCase()}`;
+}
+
 /**
  * POST /api/v1/prices/bulk
- * Update prices for multiple assets
+ * Update prices for multiple assets (deduped by type:symbol; Altın/döviz listeleri bir kez çekilir)
  */
 export async function POST(request: NextRequest) {
   try {
@@ -27,143 +44,157 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const results = [];
+    // Unique type:symbol pairs
+    const unique: BulkAsset[] = [];
+    const seen = new Set<string>();
+    for (const asset of assets as BulkAsset[]) {
+      if (!asset?.type || !asset?.symbol) continue;
+      const key = priceKey(asset.type, asset.symbol);
+      if (seen.has(key)) continue;
+      seen.add(key);
+      unique.push({ type: String(asset.type), symbol: String(asset.symbol) });
+    }
 
-    for (const asset of assets) {
+    const results: Array<{
+      type: string;
+      symbol: string;
+      price: { value: number; currency: string; timestamp: string };
+    }> = [];
+
+    const stocks = unique.filter((a) => a.type.toUpperCase() === 'STOCK');
+    const golds = unique.filter((a) => a.type.toUpperCase() === 'GOLD');
+    const silvers = unique.filter((a) => a.type.toUpperCase() === 'SILVER');
+    const currencies = unique.filter((a) => a.type.toUpperCase() === 'CURRENCY');
+
+    // STOCK: one request per unique symbol
+    for (const asset of stocks) {
       try {
-        // Handle STOCK type with BIST API
-        if (asset.type.toUpperCase() === 'STOCK') {
-          try {
-            console.log(`🔍 Getting BIST stock price for bulk update: ${asset.symbol}`);
-            const response = await axios.get(
-              `${BIST_API_BASE_URL}/api/bist-stock-price/${encodeURIComponent(asset.symbol)}`,
-              {
-                timeout: 5000,
-                headers: {
-                  'X-API-Key': BIST_API_KEY,
-                  'Authorization': `Bearer ${BIST_API_KEY}`,
-                  'api-key': BIST_API_KEY,
-                  'Content-Type': 'application/json',
-                },
-              }
-            );
-
-            console.log(`📡 BIST API response for ${asset.symbol}:`, {
-              status: response.status,
-              last_price: response.data.last_price,
-              name: response.data.name,
-            });
-
-            const lastPrice = response.data.last_price;
-            if (lastPrice) {
-              results.push({
-                type: asset.type,
-                symbol: asset.symbol,
-                price: {
-                  value: parseFloat(String(lastPrice)),
-                  currency: response.data.currency || 'TRY',
-                  timestamp: new Date().toISOString(),
-                },
-              });
-            } else {
-              console.warn(`No price found for ${asset.type}:${asset.symbol}`);
-            }
-          } catch (apiError: any) {
-            console.error(`BIST API error for ${asset.symbol}:`, apiError.message);
-            // Continue with other assets
+        console.log(`🔍 Getting BIST stock price for bulk update: ${asset.symbol}`);
+        const response = await axios.get(
+          `${BIST_API_BASE_URL}/api/bist-stock-price/${encodeURIComponent(asset.symbol)}`,
+          {
+            timeout: 5000,
+            headers: {
+              'X-API-Key': BIST_API_KEY,
+              Authorization: `Bearer ${BIST_API_KEY}`,
+              'api-key': BIST_API_KEY,
+              'Content-Type': 'application/json',
+            },
           }
-          continue; // Skip provider logic for stocks
-        }
+        );
 
-        // CASH assets don't need price updates - they're already in TRY and have no price change
-        if (asset.type.toUpperCase() === 'CASH') {
-          console.log(`ℹ️ Skipping CASH asset ${asset.symbol} - no price update needed`);
-          continue;
-        }
-
-        // Handle GOLD, SILVER, CURRENCY types with Altinkaynak API
-        const typeMap: Record<string, string> = {
-          'GOLD': 'Gold',
-          'SILVER': 'Gold', // Silver uses same endpoint
-          'CURRENCY': 'Currency',
-          'gold': 'Gold',
-          'silver': 'Gold',
-          'currency': 'Currency',
-        };
-
-        const apiType = typeMap[asset.type];
-        if (!apiType) {
-          console.warn(`Invalid asset type: ${asset.type}`);
-          continue;
-        }
-
-        try {
-          console.log(`🔍 Fetching ${asset.type} price for bulk update: ${asset.symbol}`);
-          const response = await axios.get<Array<{
-            Kod: string;
-            Satis: string;
-            Alis: string;
-            WidgetAciklama: string;
-            MobilAciklama: string;
-          }>>(
-            `${ALTINKAYNAK_BASE_URL}/${apiType}`,
-            { timeout: 5000 }
-          );
-
-          if (!Array.isArray(response.data) || response.data.length === 0) {
-            console.warn(`No price found for ${asset.type}:${asset.symbol}`);
-            continue;
-          }
-
-          // Handle "GOLD" as a special case - use "HH" (Has Altın) as default
-          let searchSymbol = asset.symbol.toUpperCase();
-          if (asset.type.toUpperCase() === 'GOLD' && searchSymbol === 'GOLD') {
-            searchSymbol = 'HH'; // Default to Has Altın (24 ayar)
-            console.log(`ℹ️ "GOLD" symbol mapped to "HH" (Has Altın) for bulk update`);
-          }
-
-          const item = response.data.find((item) => item.Kod === searchSymbol);
-          if (!item) {
-            console.warn(`No price found for ${asset.type}:${asset.symbol}`);
-            continue;
-          }
-
-          // Parse price from Altinkaynak format (e.g., "6.841,17" or "34.20")
-          const parsePrice = (priceStr: string): number => {
-            return parseFloat(priceStr.replace(/\./g, '').replace(',', '.'));
-          };
-
-          const priceValue = parsePrice(item.Satis);
-
+        const lastPrice = response.data.last_price;
+        if (lastPrice) {
           results.push({
             type: asset.type,
             symbol: asset.symbol,
             price: {
-              value: priceValue,
+              value: parseFloat(String(lastPrice)),
+              currency: response.data.currency || 'TRY',
+              timestamp: new Date().toISOString(),
+            },
+          });
+        } else {
+          console.warn(`No price found for ${asset.type}:${asset.symbol}`);
+        }
+      } catch (apiError: unknown) {
+        const message = apiError instanceof Error ? apiError.message : String(apiError);
+        console.error(`BIST API error for ${asset.symbol}:`, message);
+      }
+    }
+
+    // Gold + silver share Altın Kaynak /Gold list — fetch once
+    if (golds.length > 0 || silvers.length > 0) {
+      try {
+        console.log(
+          `🔍 Fetching Altın Kaynak Gold list once for ${golds.length} gold + ${silvers.length} silver symbol(s)`
+        );
+        const response = await axios.get<AltinItem[]>(`${ALTINKAYNAK_BASE_URL}/Gold`, {
+          timeout: 5000,
+        });
+        const list = Array.isArray(response.data) ? response.data : [];
+
+        const resolveGoldSymbol = (raw: string, type: string) => {
+          let searchSymbol = raw.toUpperCase();
+          if (type.toUpperCase() === 'GOLD' && searchSymbol === 'GOLD') {
+            searchSymbol = 'HH';
+          }
+          return searchSymbol;
+        };
+
+        for (const asset of [...golds, ...silvers]) {
+          const searchSymbol = resolveGoldSymbol(asset.symbol, asset.type);
+          const item = list.find((row) => row.Kod === searchSymbol);
+          if (!item) {
+            console.warn(`No price found for ${asset.type}:${asset.symbol}`);
+            continue;
+          }
+          results.push({
+            type: asset.type,
+            symbol: asset.symbol,
+            price: {
+              value: parseAltinPrice(item.Satis),
               currency: 'TRY',
               timestamp: new Date().toISOString(),
             },
           });
-        } catch (providerError: any) {
-          console.error(`Provider error for ${asset.type}:${asset.symbol}:`, providerError.message);
-          // Continue with other assets
         }
-      } catch (error) {
-        console.error(`Failed to fetch price for ${asset.symbol}:`, error);
+      } catch (providerError: unknown) {
+        const message =
+          providerError instanceof Error ? providerError.message : String(providerError);
+        console.error('Altın Kaynak Gold list error:', message);
+      }
+    }
+
+    // Currency list once
+    if (currencies.length > 0) {
+      try {
+        console.log(
+          `🔍 Fetching Altın Kaynak Currency list once for ${currencies.length} symbol(s)`
+        );
+        const response = await axios.get<AltinItem[]>(`${ALTINKAYNAK_BASE_URL}/Currency`, {
+          timeout: 5000,
+        });
+        const list = Array.isArray(response.data) ? response.data : [];
+
+        for (const asset of currencies) {
+          const searchSymbol = asset.symbol.toUpperCase();
+          const item = list.find((row) => row.Kod === searchSymbol);
+          if (!item) {
+            console.warn(`No price found for ${asset.type}:${asset.symbol}`);
+            continue;
+          }
+          results.push({
+            type: asset.type,
+            symbol: asset.symbol,
+            price: {
+              value: parseAltinPrice(item.Satis),
+              currency: 'TRY',
+              timestamp: new Date().toISOString(),
+            },
+          });
+        }
+      } catch (providerError: unknown) {
+        const message =
+          providerError instanceof Error ? providerError.message : String(providerError);
+        console.error('Altın Kaynak Currency list error:', message);
       }
     }
 
     return NextResponse.json({
       prices: results,
       count: results.length,
-      total: assets.length,
+      total: unique.length,
+      requested: assets.length,
+      unique: unique.length,
     });
-  } catch (error: any) {
+  } catch (error: unknown) {
+    const message = error instanceof Error ? error.message : String(error);
     console.error('Bulk price update error:', error);
     return NextResponse.json(
       {
         error: 'Failed to update prices',
-        message: error.message,
+        message,
       },
       { status: 500 }
     );

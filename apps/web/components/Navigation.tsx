@@ -3,6 +3,8 @@
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useI18n } from '@/lib/i18n';
+import { useAuth } from '@/lib/auth';
+import { planIdFromRole } from '@/lib/membership';
 import { ThemeToggle } from './ThemeToggle';
 import { LanguageToggle } from './LanguageToggle';
 import { CurrencyToggle } from './CurrencyToggle';
@@ -10,17 +12,45 @@ import { CurrencyToggle } from './CurrencyToggle';
 export function Navigation() {
   const { t } = useI18n();
   const pathname = usePathname();
+  const { user, profile, loading, isAdmin, signOut } = useAuth();
 
-  const isActive = (path: string) => pathname === path;
+  const isActive = (path: string) => pathname === path || pathname.startsWith(`${path}/`);
+
+  const status = profile?.status;
+  const isApprovedUser = Boolean(user) && (isAdmin || status === 'approved');
+  const isPendingUser = Boolean(user) && !isAdmin && status === 'pending';
+  const isRejectedUser = Boolean(user) && !isAdmin && status === 'rejected';
+  const userStatusIconClass = isApprovedUser
+    ? 'text-emerald-600 dark:text-emerald-400 border-emerald-300/80 dark:border-emerald-500/50 bg-emerald-50 dark:bg-emerald-950/40'
+    : isPendingUser
+      ? 'text-amber-600 dark:text-amber-400 border-amber-300/80 dark:border-amber-500/50 bg-amber-50 dark:bg-amber-950/40'
+      : isRejectedUser
+        ? 'text-rose-600 dark:text-rose-400 border-rose-300/80 dark:border-rose-500/50 bg-rose-50 dark:bg-rose-950/40'
+        : 'text-slate-500 dark:text-slate-400 border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800';
+
+  const membershipLabel = (() => {
+    if (isAdmin) return t('admin.roleAdmin');
+    const planId = planIdFromRole(profile?.role);
+    if (planId === 'essentials') return t('auth.planEssentials');
+    if (planId === 'premium') return t('auth.planPremium');
+    return t('auth.planStandard');
+  })();
+
+  const membershipClass = isAdmin
+    ? 'text-violet-600 dark:text-violet-400'
+    : isPendingUser
+      ? 'text-amber-600 dark:text-amber-400'
+      : isRejectedUser
+        ? 'text-rose-600 dark:text-rose-400'
+        : 'text-emerald-600 dark:text-emerald-400';
 
   return (
     <nav className="sticky top-0 z-50 bg-white/75 dark:bg-slate-950/75 backdrop-blur-md border-b border-sky-100/80 dark:border-slate-800 shadow-sm shadow-sky-900/5">
       <div className="max-w-[96rem] mx-auto px-4 sm:px-6 lg:px-8">
-        <div className="flex items-center justify-between h-16">
-          {/* Logo/Brand */}
-          <div className="flex items-center">
-            <Link 
-              href="/dashboard" 
+        <div className="flex items-center justify-between h-16 gap-3">
+          <div className="flex items-center shrink-0">
+            <Link
+              href="/dashboard"
               className="flex items-center gap-2 text-xl font-bold text-slate-900 dark:text-white hover:text-sky-700 dark:hover:text-sky-300 transition-colors"
             >
               <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-gradient-to-br from-sky-600 to-amber-500 text-white shadow-md shadow-sky-600/25">
@@ -28,16 +58,15 @@ export function Navigation() {
                   <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 8c-1.657 0-3 .895-3 2s1.343 2 3 2 3 .895 3 2-1.343 2-3 2m0-8c1.11 0 2.08.402 2.599 1M12 8V7m0 1v8m0 0v1m0-1c-1.11 0-2.08-.402-2.599-1M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
                 </svg>
               </span>
-              <span>Asset Tracker</span>
+              <span className="hidden sm:inline">Asset Tracker</span>
             </Link>
           </div>
 
-          {/* Navigation Links */}
           <div className="flex items-center gap-1">
             <Link
               href="/dashboard"
               className={`
-                relative px-4 py-2 rounded-lg font-medium text-sm transition-all duration-200
+                relative px-3 sm:px-4 py-2 rounded-lg font-medium text-sm transition-all duration-200
                 ${isActive('/dashboard')
                   ? 'text-blue-600 dark:text-blue-400 bg-blue-50 dark:bg-blue-900/30'
                   : 'text-gray-600 dark:text-gray-400 hover:text-gray-900 dark:hover:text-gray-100 hover:bg-gray-100 dark:hover:bg-gray-800'
@@ -48,7 +77,7 @@ export function Navigation() {
                 <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                   <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z" />
                 </svg>
-                <span>{t('nav.dashboard')}</span>
+                <span className="hidden md:inline">{t('nav.dashboard')}</span>
               </div>
               {isActive('/dashboard') && (
                 <div className="absolute bottom-0 left-0 right-0 h-0.5 bg-blue-600 dark:bg-blue-400 rounded-full"></div>
@@ -57,7 +86,7 @@ export function Navigation() {
             <Link
               href="/portfolio"
               className={`
-                relative px-4 py-2 rounded-lg font-medium text-sm transition-all duration-200
+                relative px-3 sm:px-4 py-2 rounded-lg font-medium text-sm transition-all duration-200
                 ${isActive('/portfolio')
                   ? 'text-blue-600 dark:text-blue-400 bg-blue-50 dark:bg-blue-900/30'
                   : 'text-gray-600 dark:text-gray-400 hover:text-gray-900 dark:hover:text-gray-100 hover:bg-gray-100 dark:hover:bg-gray-800'
@@ -68,19 +97,106 @@ export function Navigation() {
                 <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                   <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 11H5m14 0a2 2 0 012 2v6a2 2 0 01-2 2H5a2 2 0 01-2-2v-6a2 2 0 012-2m14 0V9a2 2 0 00-2-2M5 11V9a2 2 0 012-2m0 0V5a2 2 0 012-2h6a2 2 0 012 2v2M7 7h10" />
                 </svg>
-                <span>{t('nav.portfolio')}</span>
+                <span className="hidden md:inline">{t('nav.portfolio')}</span>
               </div>
               {isActive('/portfolio') && (
                 <div className="absolute bottom-0 left-0 right-0 h-0.5 bg-blue-600 dark:bg-blue-400 rounded-full"></div>
               )}
             </Link>
+            {isAdmin && (
+              <Link
+                href="/admin/users"
+                className={`
+                  relative px-3 sm:px-4 py-2 rounded-lg font-medium text-sm transition-all duration-200
+                  ${isActive('/admin')
+                    ? 'text-blue-600 dark:text-blue-400 bg-blue-50 dark:bg-blue-900/30'
+                    : 'text-gray-600 dark:text-gray-400 hover:text-gray-900 dark:hover:text-gray-100 hover:bg-gray-100 dark:hover:bg-gray-800'
+                  }
+                `}
+              >
+                <span className="hidden lg:inline">{t('nav.users')}</span>
+                <span className="lg:hidden">{t('nav.usersShort')}</span>
+                {isActive('/admin') && (
+                  <div className="absolute bottom-0 left-0 right-0 h-0.5 bg-blue-600 dark:bg-blue-400 rounded-full"></div>
+                )}
+              </Link>
+            )}
           </div>
 
-          {/* Right Side Controls */}
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-2 sm:gap-3 shrink-0">
+            <Link
+              href="/plans"
+              className={`h-9 w-9 inline-flex items-center justify-center rounded-lg border transition-colors ${
+                isActive('/plans')
+                  ? 'border-sky-400 bg-sky-50 text-sky-700 dark:border-sky-500 dark:bg-sky-950/50 dark:text-sky-300'
+                  : 'border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800'
+              }`}
+              title={t('nav.plans')}
+              aria-label={t('nav.plans')}
+            >
+              <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden>
+                <path
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  strokeWidth={2}
+                  d="M19 21V5a2 2 0 00-2-2H7a2 2 0 00-2 2v16m14 0h2m-2 0h-5m-9 0H3m2 0h5M9 7h1m-1 4h1m4-4h1m-1 4h1m-5 10v-5a1 1 0 011-1h2a1 1 0 011 1v5m-4 0h4"
+                />
+              </svg>
+            </Link>
             <CurrencyToggle />
             <LanguageToggle />
             <ThemeToggle />
+            {!loading && !user && (
+              <>
+                <Link
+                  href="/login"
+                  className="px-3 py-1.5 text-sm font-medium rounded-lg text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors"
+                >
+                  {t('auth.login')}
+                </Link>
+                <Link
+                  href="/register"
+                  className="px-3 py-1.5 text-sm font-medium rounded-lg text-white bg-sky-600 hover:bg-sky-700 transition-colors hidden sm:inline-flex"
+                >
+                  {t('auth.register')}
+                </Link>
+              </>
+            )}
+            {!loading && user && (
+              <div className="flex items-center gap-2">
+                <div className="hidden sm:flex items-center gap-1.5 min-w-0">
+                  <span
+                    className={`inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full border ${userStatusIconClass}`}
+                    title={membershipLabel}
+                    aria-label={membershipLabel}
+                  >
+                    <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden>
+                      <path
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                        strokeWidth={2}
+                        d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z"
+                      />
+                    </svg>
+                  </span>
+                  <div className="flex flex-col items-end leading-tight max-w-[9rem]">
+                    <span className="text-xs font-medium text-slate-800 dark:text-slate-100 truncate w-full text-right">
+                      {profile?.displayName?.trim() || user.displayName || user.email}
+                    </span>
+                    <span className={`text-[10px] ${membershipClass}`}>
+                      {membershipLabel}
+                    </span>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => signOut()}
+                  className="px-3 py-1.5 text-sm font-medium rounded-lg text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors"
+                >
+                  {t('auth.logout')}
+                </button>
+              </div>
+            )}
           </div>
         </div>
       </div>

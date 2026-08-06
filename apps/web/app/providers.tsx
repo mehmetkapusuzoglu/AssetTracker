@@ -5,6 +5,7 @@ import { useState } from 'react';
 import { ThemeProvider } from '@/lib/theme';
 import { I18nProvider } from '@/lib/i18n';
 import { CurrencyProvider } from '@/lib/currency';
+import { AuthProvider } from '@/lib/auth';
 
 export function Providers({ children }: { children: React.ReactNode }) {
   const [queryClient] = useState(
@@ -23,7 +24,9 @@ export function Providers({ children }: { children: React.ReactNode }) {
     <ThemeProvider>
       <I18nProvider>
         <CurrencyProvider>
-          <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
+          <AuthProvider>
+            <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
+          </AuthProvider>
         </CurrencyProvider>
       </I18nProvider>
     </ThemeProvider>

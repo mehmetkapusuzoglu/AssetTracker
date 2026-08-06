@@ -59,18 +59,43 @@ export async function GET(request: NextRequest) {
       return parseFloat(priceStr.replace(/\./g, '').replace(',', '.'));
     };
 
-    // Map to our format
-    const goldTypes: GoldType[] = response.data.map((item) => ({
-      kod: item.Kod,
-      widgetAciklama: item.WidgetAciklama,
-      mobilAciklama: item.MobilAciklama,
-      satis: item.Satis,
-      satisNumeric: parsePrice(item.Satis),
-      alis: item.Alis,
-      alisNumeric: parsePrice(item.Alis),
-    }));
+    const isSilverEntry = (item: AltinkaynakGoldItem): boolean => {
+      const kod = String(item.Kod || '').trim().toUpperCase();
+      const blob = [
+        item.WidgetAciklama,
+        item.MobilAciklama,
+        item.Aciklama,
+      ]
+        .join(' ')
+        .toLocaleLowerCase('tr-TR');
+      // Altın Kaynak Gold feed includes silver (e.g. "Gl Gümüş" / kod AG)
+      return (
+        kod === 'AG' ||
+        blob.includes('gümüş') ||
+        blob.includes('gumus') ||
+        blob.includes('silver')
+      );
+    };
 
-    console.log(`✅ Found ${goldTypes.length} gold types`);
+    // Map to our format — exclude silver rows (they belong under asset type "silver")
+    const goldTypes: GoldType[] = response.data
+      .filter((item) => !isSilverEntry(item))
+      .map((item) => ({
+        kod: item.Kod,
+        widgetAciklama: item.WidgetAciklama,
+        mobilAciklama: item.MobilAciklama,
+        satis: item.Satis,
+        satisNumeric: parsePrice(item.Satis),
+        alis: item.Alis,
+        alisNumeric: parsePrice(item.Alis),
+      }))
+      .filter((item) => {
+        const kod = String(item.kod ?? '').trim();
+        const label = String(item.widgetAciklama || item.mobilAciklama || '').trim();
+        return Boolean(kod && label);
+      });
+
+    console.log(`✅ Found ${goldTypes.length} gold types (silver rows excluded)`);
 
     return NextResponse.json({
       goldTypes,
