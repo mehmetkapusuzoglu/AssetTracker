@@ -1,6 +1,6 @@
-import type { App } from 'firebase-admin/app';
-import type { Auth } from 'firebase-admin/auth';
-import type { Firestore } from 'firebase-admin/firestore';
+import { App, cert, getApps, initializeApp } from 'firebase-admin/app';
+import { Auth, getAuth } from 'firebase-admin/auth';
+import { Firestore, getFirestore } from 'firebase-admin/firestore';
 
 function getPrivateKey(): string | undefined {
   let raw = process.env.FIREBASE_ADMIN_PRIVATE_KEY;
@@ -34,31 +34,25 @@ let app: App | undefined;
 
 export function getAdminApp(): App {
   if (app) return app;
+  if (getApps().length) {
+    app = getApps()[0]!;
+    return app;
+  }
+
+  const projectId =
+    process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID ||
+    process.env.FIREBASE_PROJECT_ID ||
+    'assettracker-ef56b';
+  const clientEmail = process.env.FIREBASE_ADMIN_CLIENT_EMAIL?.trim();
+  const privateKey = getPrivateKey();
+
+  if (!clientEmail || !privateKey) {
+    throw new Error(
+      'Firebase Admin is not configured. Set FIREBASE_ADMIN_CLIENT_EMAIL and FIREBASE_ADMIN_PRIVATE_KEY.'
+    );
+  }
 
   try {
-    // Lazy require so serverless cold starts fail inside route try/catch as JSON
-    // instead of crashing the module graph with an HTML 500.
-    // eslint-disable-next-line @typescript-eslint/no-require-imports
-    const { getApps, initializeApp, cert } = require('firebase-admin/app') as typeof import('firebase-admin/app');
-
-    if (getApps().length) {
-      app = getApps()[0]!;
-      return app;
-    }
-
-    const projectId =
-      process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID ||
-      process.env.FIREBASE_PROJECT_ID ||
-      'assettracker-ef56b';
-    const clientEmail = process.env.FIREBASE_ADMIN_CLIENT_EMAIL?.trim();
-    const privateKey = getPrivateKey();
-
-    if (!clientEmail || !privateKey) {
-      throw new Error(
-        'Firebase Admin is not configured. Set FIREBASE_ADMIN_CLIENT_EMAIL and FIREBASE_ADMIN_PRIVATE_KEY.'
-      );
-    }
-
     app = initializeApp({
       credential: cert({
         projectId,
@@ -67,7 +61,6 @@ export function getAdminApp(): App {
       }),
       projectId,
     });
-
     return app;
   } catch (error: unknown) {
     const message = error instanceof Error ? error.message : String(error);
@@ -76,15 +69,10 @@ export function getAdminApp(): App {
 }
 
 export function getAdminAuth(): Auth {
-  // eslint-disable-next-line @typescript-eslint/no-require-imports
-  const { getAuth } = require('firebase-admin/auth') as typeof import('firebase-admin/auth');
   return getAuth(getAdminApp());
 }
 
 export function getAdminDb(): Firestore {
-  // eslint-disable-next-line @typescript-eslint/no-require-imports
-  const { getFirestore } =
-    require('firebase-admin/firestore') as typeof import('firebase-admin/firestore');
   return getFirestore(getAdminApp());
 }
 

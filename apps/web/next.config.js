@@ -9,15 +9,15 @@ const nextConfig = {
     '@asset-tracker/ui-components',
     '@asset-tracker/api-client',
   ],
-  // Keep native/heavy Node packages out of the serverless bundle (Next 14.2+)
-  serverExternalPackages: ['firebase-admin', 'nodemailer'],
+  // firebase-admin pulls jwks-rsa → jose; pin jose@4 via pnpm overrides (CJS-safe).
+  // Keep these external so Vercel doesn't double-bundle native deps.
+  serverExternalPackages: ['firebase-admin', 'nodemailer', 'jose', 'jwks-rsa'],
   experimental: {
     optimizePackageImports: [
       '@asset-tracker/shared',
       '@asset-tracker/design-system',
     ],
-    // Fallback name for older Next 14.x toolchains
-    serverComponentsExternalPackages: ['firebase-admin', 'nodemailer'],
+    serverComponentsExternalPackages: ['firebase-admin', 'nodemailer', 'jose', 'jwks-rsa'],
     outputFileTracingRoot: path.join(__dirname, '../../'),
     outputFileTracingIncludes: {
       '/**': [
