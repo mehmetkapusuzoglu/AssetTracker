@@ -4,7 +4,7 @@
   "pipeline": {
     "build": {
       "dependsOn": ["^build"],
-      "outputs": [".next/**", "dist/**", "build/**", ".expo/**", "node_modules/.cache/**"]
+      "outputs": [".next/**", "dist/**", "build/**", "node_modules/.cache/**"]
     },
     "dev": {
       "cache": false,

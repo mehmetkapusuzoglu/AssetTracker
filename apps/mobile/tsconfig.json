@@ -1,21 +1,14 @@
 {
-  "extends": "expo/tsconfig.base",
+  "extends": "@react-native/typescript-config/tsconfig.json",
   "compilerOptions": {
-    "strict": true,
     "baseUrl": ".",
     "paths": {
-      "@/*": ["./src/*"],
-      "@asset-tracker/shared": ["../../packages/shared/src"],
-      "@asset-tracker/design-system": ["../../packages/design-system/src"],
-      "@asset-tracker/ui-components": ["../../packages/ui-components/src"],
-      "@asset-tracker/api-client": ["../../packages/api-client/src"]
-    }
+      "@/*": ["src/*"]
+    },
+    "strict": true,
+    "skipLibCheck": true,
+    "types": ["jest"]
   },
-  "include": ["**/*.ts", "**/*.tsx", ".expo/types/**/*.ts", "expo-env.d.ts"],
-  "references": [
-    { "path": "../../packages/shared" },
-    { "path": "../../packages/design-system" },
-    { "path": "../../packages/ui-components" },
-    { "path": "../../packages/api-client" }
-  ]
+  "include": ["src/**/*", "index.js", "App.tsx", "__tests__/**/*"],
+  "exclude": ["node_modules", "android", "ios"]
 }

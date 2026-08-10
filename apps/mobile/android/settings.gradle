@@ -1,0 +1,9 @@
+pluginManagement {
+    // pnpm hoists to monorepo root (apps/mobile/android -> ../../../node_modules)
+    includeBuild("../../../node_modules/@react-native/gradle-plugin")
+}
+plugins { id("com.facebook.react.settings") }
+extensions.configure(com.facebook.react.ReactSettingsExtension){ ex -> ex.autolinkLibrariesFromCommand() }
+rootProject.name = 'AssetTrackerMobile'
+include ':app'
+includeBuild('../../../node_modules/@react-native/gradle-plugin')
