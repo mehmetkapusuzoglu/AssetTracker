@@ -10,9 +10,11 @@ Vercel → Project → **Settings → General → Root Directory** → `apps/web
 
 `apps/web/vercel.json` (ve kök `vercel.json`) şu ayarlarla uyumludur:
 
-- Install: `cd ../.. && pnpm install`
+- Install: `cd ../.. && pnpm install --filter @asset-tracker/web...` (mobile/RN paketlerini Vercel’e çekmez)
 - Build: `cd ../.. && pnpm --filter @asset-tracker/web build`
 - Output: `.next` (**`apps/web/.next` yazmayın** — path iki kez birleşir)
+
+Kök `.npmrc` içinde `node-linker=hoisted` **kullanmayın** — Next binary’si `apps/web/node_modules/next` altında bulunamaz ve Vercel build düşer.
 
 ### B) Root Directory = repository root
 
