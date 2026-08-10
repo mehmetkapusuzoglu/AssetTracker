@@ -22,6 +22,10 @@ const translations: Translations = {
     'nav.usersShort': 'Users',
     'nav.back': 'Back',
     'nav.backToDashboard': 'Back to Dashboard',
+    'settings.legal': 'Legal',
+    'settings.privacyPolicy': 'Privacy Policy',
+    'settings.termsOfUse': 'Terms of Use',
+    'settings.kvkk': 'KVKK Notice',
 
     // Auth
     'auth.login': 'Sign in',
@@ -385,6 +389,10 @@ const translations: Translations = {
     'nav.usersShort': 'Kullanıcılar',
     'nav.back': 'Geri',
     'nav.backToDashboard': 'Kontrol Paneline Dön',
+    'settings.legal': 'Yasal',
+    'settings.privacyPolicy': 'Gizlilik Politikası',
+    'settings.termsOfUse': 'Kullanım Koşulları',
+    'settings.kvkk': 'KVKK Aydınlatma',
 
     // Auth
     'auth.login': 'Giriş',
