@@ -31,5 +31,10 @@ service cloud.firestore {
         allow write: if false;
       }
     }
+
+    // Daily app-open analytics: Admin SDK API only
+    match /daily_app_opens/{docId} {
+      allow read, write: if false;
+    }
   }
 }

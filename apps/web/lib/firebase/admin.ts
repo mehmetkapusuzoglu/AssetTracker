@@ -79,3 +79,5 @@ export function getAdminDb(): Firestore {
 export const USERS_COLLECTION = 'users';
 /** Subcollection under users/{uid} — written via Admin SDK sync API only. */
 export const USER_ASSETS_COLLECTION = 'assets';
+/** Daily app-open counters — written via Admin SDK analytics API only. */
+export const DAILY_APP_OPENS_COLLECTION = 'daily_app_opens';

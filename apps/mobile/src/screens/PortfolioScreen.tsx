@@ -138,7 +138,7 @@ export function PortfolioScreen() {
   const {colors} = useTheme();
   const {showAlert} = useAlert();
   const {show: showToast} = useToast();
-  const {user, isPending} = useAuth();
+  const {user, isPending, loading: authLoading} = useAuth();
   const navigation =
     useNavigation<NativeStackNavigationProp<RootStackParamList>>();
   const [formOpen, setFormOpen] = useState(false);
@@ -619,7 +619,7 @@ export function PortfolioScreen() {
     </View>
   );
 
-  if (loading) {
+  if (loading || authLoading) {
     return (
       <Screen style={styles.center}>
         <ActivityIndicator color={colors.primary} size="large" />

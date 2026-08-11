@@ -100,6 +100,7 @@ export function PortfolioProvider({children}: {children: React.ReactNode}) {
     isAdmin,
     isApproved,
     isPending,
+    loading: authLoading,
     getIdToken,
     markPriceRefreshed,
   } = useAuth();
@@ -113,7 +114,10 @@ export function PortfolioProvider({children}: {children: React.ReactNode}) {
   );
   const [guestRefreshKey, setGuestRefreshKey] = useState<string | null>(null);
 
-  const isPendingOrGuest = !user || isPending || !isApproved;
+  // While Firebase auth/profile is restoring, do not treat the session as guest
+  // (avoids flashing the 5-asset guest quota before the real plan loads).
+  const isPendingOrGuest =
+    !authLoading && (!user || isPending || !isApproved);
   const maxAssets = maxAssetsFor(profile?.role, {
     isAdmin,
     isPendingOrGuest,

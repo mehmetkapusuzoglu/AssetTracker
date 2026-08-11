@@ -152,23 +152,42 @@ export function Navigation() {
                 )}
               </Link>
               {isAdmin && (
-                <Link
-                  href="/admin/users"
-                  className={`
+                <>
+                  <Link
+                    href="/admin/users"
+                    className={`
                   relative px-3 sm:px-4 py-2 rounded-lg font-medium text-sm transition-all duration-200
                   ${
-                    isActive('/admin')
+                    isActive('/admin/users')
                       ? 'text-blue-600 dark:text-blue-400 bg-blue-50 dark:bg-blue-900/30'
                       : 'text-gray-600 dark:text-gray-400 hover:text-gray-900 dark:hover:text-gray-100 hover:bg-gray-100 dark:hover:bg-gray-800'
                   }
                 `}
-                >
-                  <span className="hidden lg:inline">{t('nav.users')}</span>
-                  <span className="lg:hidden">{t('nav.usersShort')}</span>
-                  {isActive('/admin') && (
-                    <div className="absolute bottom-0 left-0 right-0 h-0.5 bg-blue-600 dark:bg-blue-400 rounded-full"></div>
-                  )}
-                </Link>
+                  >
+                    <span className="hidden lg:inline">{t('nav.users')}</span>
+                    <span className="lg:hidden">{t('nav.usersShort')}</span>
+                    {isActive('/admin/users') && (
+                      <div className="absolute bottom-0 left-0 right-0 h-0.5 bg-blue-600 dark:bg-blue-400 rounded-full"></div>
+                    )}
+                  </Link>
+                  <Link
+                    href="/admin/app-opens"
+                    className={`
+                  relative px-3 sm:px-4 py-2 rounded-lg font-medium text-sm transition-all duration-200
+                  ${
+                    isActive('/admin/app-opens')
+                      ? 'text-blue-600 dark:text-blue-400 bg-blue-50 dark:bg-blue-900/30'
+                      : 'text-gray-600 dark:text-gray-400 hover:text-gray-900 dark:hover:text-gray-100 hover:bg-gray-100 dark:hover:bg-gray-800'
+                  }
+                `}
+                  >
+                    <span className="hidden lg:inline">{t('admin.appOpensNav')}</span>
+                    <span className="lg:hidden">{t('admin.appOpensNavShort')}</span>
+                    {isActive('/admin/app-opens') && (
+                      <div className="absolute bottom-0 left-0 right-0 h-0.5 bg-blue-600 dark:bg-blue-400 rounded-full"></div>
+                    )}
+                  </Link>
+                </>
               )}
             </div>
 

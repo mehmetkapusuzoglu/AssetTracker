@@ -237,34 +237,64 @@ export function SettingsScreen() {
         </Card>
 
         {isAdmin ? (
-          <Pressable
-            onPress={() => navigation.navigate('AdminUsers')}
-            accessibilityRole="button"
-            accessibilityLabel={t('nav.users')}
-            style={[
-              styles.adminRow,
-              {
-                backgroundColor: colors.card,
-                borderColor: colors.cardBorder,
-              },
-            ]}>
-            <View
+          <View style={{gap: 10}}>
+            <Pressable
+              onPress={() => navigation.navigate('AdminUsers')}
+              accessibilityRole="button"
+              accessibilityLabel={t('nav.users')}
               style={[
-                styles.adminIcon,
-                {backgroundColor: colors.primarySoft},
+                styles.adminRow,
+                {
+                  backgroundColor: colors.card,
+                  borderColor: colors.cardBorder,
+                },
               ]}>
-              <Icon name="users" size={18} color={colors.primary} />
-            </View>
-            <View style={{flex: 1}}>
-              <Text style={[styles.adminTitle, {color: colors.textPrimary}]}>
-                {t('nav.users')}
-              </Text>
-              <Text style={[styles.adminSub, {color: colors.textSecondary}]}>
-                {t('admin.usersSubtitle')}
-              </Text>
-            </View>
-            <Icon name="chevron-right" size={18} color={colors.textTertiary} />
-          </Pressable>
+              <View
+                style={[
+                  styles.adminIcon,
+                  {backgroundColor: colors.primarySoft},
+                ]}>
+                <Icon name="users" size={18} color={colors.primary} />
+              </View>
+              <View style={{flex: 1}}>
+                <Text style={[styles.adminTitle, {color: colors.textPrimary}]}>
+                  {t('nav.users')}
+                </Text>
+                <Text style={[styles.adminSub, {color: colors.textSecondary}]}>
+                  {t('admin.usersSubtitle')}
+                </Text>
+              </View>
+              <Icon name="chevron-right" size={18} color={colors.textTertiary} />
+            </Pressable>
+            <Pressable
+              onPress={() => navigation.navigate('AdminAppOpens')}
+              accessibilityRole="button"
+              accessibilityLabel={t('admin.appOpensTitle')}
+              style={[
+                styles.adminRow,
+                {
+                  backgroundColor: colors.card,
+                  borderColor: colors.cardBorder,
+                },
+              ]}>
+              <View
+                style={[
+                  styles.adminIcon,
+                  {backgroundColor: colors.primarySoft},
+                ]}>
+                <Icon name="activity" size={18} color={colors.primary} />
+              </View>
+              <View style={{flex: 1}}>
+                <Text style={[styles.adminTitle, {color: colors.textPrimary}]}>
+                  {t('admin.appOpensTitle')}
+                </Text>
+                <Text style={[styles.adminSub, {color: colors.textSecondary}]}>
+                  {t('admin.appOpensSubtitle')}
+                </Text>
+              </View>
+              <Icon name="chevron-right" size={18} color={colors.textTertiary} />
+            </Pressable>
+          </View>
         ) : null}
 
         <View style={styles.actionRow}>

@@ -12,3 +12,4 @@ export * from './crypto-api';
 export * from './silver-api';
 export * from './valuation-reminder';
 export * from './admin-api';
+export * from './analytics-api';

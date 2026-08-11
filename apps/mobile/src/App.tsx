@@ -1,5 +1,5 @@
 import React, {useEffect} from 'react';
-import {StatusBar, StyleSheet} from 'react-native';
+import {ActivityIndicator, StatusBar, StyleSheet} from 'react-native';
 import {GestureHandlerRootView} from 'react-native-gesture-handler';
 import {NavigationContainer, DefaultTheme, DarkTheme} from '@react-navigation/native';
 import {SafeAreaProvider} from 'react-native-safe-area-context';
@@ -10,11 +10,15 @@ import {
   openPortfolioIfReady,
 } from '@/navigation/navigationRef';
 import {useTheme} from '@/store/ThemeProvider';
+import {useAuth} from '@/store/AuthProvider';
 import {isDimThemeMode, getCanvasGradient} from '@/theme';
 import {initValuationReminders} from '@/services/valuation-reminder';
+import {recordAppOpenOnce} from '@/services/analytics-api';
+import {Screen} from '@/components/ui';
 
 function NavigationRoot() {
   const {theme, colors} = useTheme();
+  const {loading: authLoading} = useAuth();
   const dim = isDimThemeMode(theme);
   const statusBarBg = getCanvasGradient(theme)[0];
   const navTheme = {
@@ -40,18 +44,29 @@ function NavigationRoot() {
     return () => unsubscribe?.();
   }, []);
 
+  useEffect(() => {
+    if (authLoading) return;
+    void recordAppOpenOnce();
+  }, [authLoading]);
+
   return (
     <>
       <StatusBar
         barStyle={dim ? 'light-content' : 'dark-content'}
         backgroundColor={statusBarBg}
       />
-      <NavigationContainer
-        ref={navigationRef}
-        theme={navTheme}
-        onReady={openPortfolioIfReady}>
-        <RootNavigator />
-      </NavigationContainer>
+      {authLoading ? (
+        <Screen style={styles.boot}>
+          <ActivityIndicator color={colors.primary} size="large" />
+        </Screen>
+      ) : (
+        <NavigationContainer
+          ref={navigationRef}
+          theme={navTheme}
+          onReady={openPortfolioIfReady}>
+          <RootNavigator />
+        </NavigationContainer>
+      )}
     </>
   );
 }
@@ -70,4 +85,5 @@ export default function App() {
 
 const styles = StyleSheet.create({
   root: {flex: 1},
+  boot: {flex: 1, alignItems: 'center', justifyContent: 'center'},
 });

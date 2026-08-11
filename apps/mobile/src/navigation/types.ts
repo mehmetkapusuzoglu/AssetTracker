@@ -19,4 +19,5 @@ export type RootStackParamList = {
   Plans: undefined;
   ActivityHistory: undefined;
   AdminUsers: undefined;
+  AdminAppOpens: undefined;
 };

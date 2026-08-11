@@ -23,3 +23,33 @@ export async function patchAdminUser(
 ): Promise<AdminUserPatchResult> {
   return apiClient.patch<AdminUserPatchResult>(`/api/admin/users/${uid}`, body);
 }
+
+export type DailyAppOpenRow = {
+  id: string;
+  date: string;
+  identityType: string;
+  openCount: number;
+  email: string | null;
+  displayName: string | null;
+  ipAddress: string | null;
+  uid: string | null;
+  platform: string | null;
+};
+
+export async function fetchAdminAppOpens(params: {
+  from: string;
+  to: string;
+}): Promise<{opens: DailyAppOpenRow[]; totalOpens: number}> {
+  const qs = new URLSearchParams({
+    from: params.from,
+    to: params.to,
+  });
+  const data = await apiClient.get<{
+    opens?: DailyAppOpenRow[];
+    totalOpens?: number;
+  }>(`/api/admin/app-opens?${qs.toString()}`);
+  return {
+    opens: Array.isArray(data.opens) ? data.opens : [],
+    totalOpens: typeof data.totalOpens === 'number' ? data.totalOpens : 0,
+  };
+}

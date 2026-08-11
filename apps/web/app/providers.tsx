@@ -6,6 +6,7 @@ import { ThemeProvider } from '@/lib/theme';
 import { I18nProvider } from '@/lib/i18n';
 import { CurrencyProvider } from '@/lib/currency';
 import { AuthProvider } from '@/lib/auth';
+import { AppOpenTracker } from '@/components/AppOpenTracker';
 
 export function Providers({ children }: { children: React.ReactNode }) {
   const [queryClient] = useState(
@@ -25,6 +26,7 @@ export function Providers({ children }: { children: React.ReactNode }) {
       <I18nProvider>
         <CurrencyProvider>
           <AuthProvider>
+            <AppOpenTracker />
             <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
           </AuthProvider>
         </CurrencyProvider>

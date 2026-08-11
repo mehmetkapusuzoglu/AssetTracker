@@ -11,6 +11,7 @@ import {LoginScreen} from '@/screens/LoginScreen';
 import {RegisterScreen} from '@/screens/RegisterScreen';
 import {ActivityHistoryScreen} from '@/screens/ActivityHistoryScreen';
 import {AdminUsersScreen} from '@/screens/AdminUsersScreen';
+import {AdminAppOpensScreen} from '@/screens/AdminAppOpensScreen';
 import {useTheme} from '@/store/ThemeProvider';
 import {useI18n} from '@/store/I18nProvider';
 import type {
@@ -104,6 +105,11 @@ export function RootNavigator() {
       <RootStack.Screen
         name="AdminUsers"
         component={AdminUsersScreen}
+        options={{presentation: 'card', animation: 'slide_from_right'}}
+      />
+      <RootStack.Screen
+        name="AdminAppOpens"
+        component={AdminAppOpensScreen}
         options={{presentation: 'card', animation: 'slide_from_right'}}
       />
     </RootStack.Navigator>
