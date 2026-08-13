@@ -25,7 +25,7 @@ export type NotificationSupportReason =
   | 'default'
   | 'granted';
 
-const DEFAULT_ICON = '/favicon.svg';
+const DEFAULT_ICON = '/icon-192x192.png';
 
 /** True when Notification.requestPermission returns a Promise (modern browsers). */
 function permissionApiUsesPromise(): boolean {
