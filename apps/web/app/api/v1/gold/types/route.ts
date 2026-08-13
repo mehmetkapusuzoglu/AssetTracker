@@ -68,9 +68,10 @@ export async function GET(request: NextRequest) {
       ]
         .join(' ')
         .toLocaleLowerCase('tr-TR');
-      // Altın Kaynak Gold feed includes silver (e.g. "Gl Gümüş" / kod AG)
+      // Altın Kaynak Gold feed includes silver (AG, AG1KG, "Gümüş", legacy "Gl Gümüş")
       return (
         kod === 'AG' ||
+        kod.startsWith('AG') ||
         blob.includes('gümüş') ||
         blob.includes('gumus') ||
         blob.includes('silver')

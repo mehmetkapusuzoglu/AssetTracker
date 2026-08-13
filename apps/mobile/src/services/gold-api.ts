@@ -14,6 +14,7 @@ export function isSilverGoldListItem(item: {
     .toLocaleLowerCase('tr-TR');
   return (
     kod === 'AG' ||
+    kod.startsWith('AG') ||
     blob.includes('gümüş') ||
     blob.includes('gumus') ||
     blob.includes('silver')

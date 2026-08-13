@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import axios from 'axios';
+import { resolveSilverSearchKod, type AltinKaynakItem } from '@/lib/altinkaynak-silver';
 
 // Disable caching for this route
 export const dynamic = 'force-dynamic';
@@ -109,13 +110,7 @@ export async function GET(request: NextRequest) {
 
     try {
       console.log(`🔍 Fetching ${type} price for: ${symbol}`);
-      const response = await axios.get<Array<{
-        Kod: string;
-        Satis: string;
-        Alis: string;
-        WidgetAciklama: string;
-        MobilAciklama: string;
-      }>>(
+      const response = await axios.get<AltinKaynakItem[]>(
         `${ALTINKAYNAK_BASE_URL}/${apiType}`,
         { timeout: 5000 }
       );
@@ -137,8 +132,11 @@ export async function GET(request: NextRequest) {
         searchSymbol = 'HH'; // Default to Has Altın (24 ayar)
         console.log(`ℹ️ "GOLD" symbol mapped to "HH" (Has Altın)`);
       }
+      if (type.toUpperCase() === 'SILVER') {
+        searchSymbol = resolveSilverSearchKod(symbol, response.data);
+      }
 
-      const item = response.data.find((item) => item.Kod === searchSymbol);
+      const item = response.data.find((row) => row.Kod === searchSymbol);
       if (!item) {
         return NextResponse.json(
           {

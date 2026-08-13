@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import axios from 'axios';
+import { resolveSilverSearchKod, type AltinKaynakItem } from '@/lib/altinkaynak-silver';
 
 // Disable caching for this route
 export const dynamic = 'force-dynamic';
@@ -11,13 +12,7 @@ const ALTINKAYNAK_BASE_URL = 'https://static.altinkaynak.com';
 
 type BulkAsset = { type: string; symbol: string };
 
-type AltinItem = {
-  Kod: string;
-  Satis: string;
-  Alis: string;
-  WidgetAciklama: string;
-  MobilAciklama: string;
-};
+type AltinItem = AltinKaynakItem;
 
 const parseAltinPrice = (priceStr: string): number =>
   parseFloat(priceStr.replace(/\./g, '').replace(',', '.'));
@@ -118,6 +113,9 @@ export async function POST(request: NextRequest) {
           let searchSymbol = raw.toUpperCase();
           if (type.toUpperCase() === 'GOLD' && searchSymbol === 'GOLD') {
             searchSymbol = 'HH';
+          }
+          if (type.toUpperCase() === 'SILVER') {
+            searchSymbol = resolveSilverSearchKod(raw, list);
           }
           return searchSymbol;
         };

@@ -64,7 +64,7 @@ function todayStr() {
 }
 
 function getDefaultsForAssetType(type: string) {
-  if (type === 'silver') return {symbol: 'AG', name: 'KG Külçe Gümüş'};
+  if (type === 'silver') return {symbol: 'AG', name: 'Gümüş'};
   return {symbol: '', name: ''};
 }
 
@@ -162,7 +162,7 @@ export function AssetFormModal({visible, initial, onClose, onSubmit}: Props) {
         .then(data => {
           if (!data) return;
           setSymbol(data.kod || 'AG');
-          setName(data.mobilAciklama || 'KG Külçe Gümüş');
+          setName(data.mobilAciklama || data.widgetAciklama || 'Gümüş');
           setPurchasePrice(data.satisNumeric.toFixed(2));
           setPurchaseCurrency('TRY');
         })

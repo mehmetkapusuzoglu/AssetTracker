@@ -1860,7 +1860,7 @@ export default function PortfolioPage() {
 
   const getDefaultsForAssetType = (type: string) => {
     if (type === 'silver') {
-      return { symbol: 'AG', name: 'KG Külçe Gümüş' };
+      return { symbol: 'AG', name: 'Gümüş' };
     }
     return { symbol: '', name: '' };
   };
@@ -2243,15 +2243,14 @@ export default function PortfolioPage() {
           if (data) {
             console.log('✅ Silver data loaded:', data);
             setSilverData(data);
-            // Auto-fill price; keep fixed silver symbol/name
             setFormData((prev) => {
               if (prev.type !== 'silver') return prev;
               return {
                 ...prev,
-                symbol: 'AG',
-                name: 'KG Külçe Gümüş',
+                symbol: data.kod || 'AG',
+                name: data.mobilAciklama || data.widgetAciklama || 'Gümüş',
                 purchasePrice: data.satisNumeric.toFixed(4),
-                purchaseCurrency: 'TRY', // Silver is always in TRY
+                purchaseCurrency: 'TRY',
               };
             });
           } else {
