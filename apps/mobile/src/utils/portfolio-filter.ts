@@ -33,6 +33,7 @@ export type AssetTypeGroup = {
   assets: Asset[];
   totalValueInTRY: number;
   totalGainInTRY: number;
+  gainPercent: number;
 };
 
 function purchaseDateMs(dateStr?: string): number {
@@ -242,12 +243,18 @@ export function groupAssetsByType(
   });
 
   return groups.map(
-    ({type, label, assets: groupList, totalValueInTRY, totalGainInTRY}) => ({
-      type,
-      label,
-      assets: groupList,
-      totalValueInTRY,
-      totalGainInTRY,
-    }),
+    ({type, label, assets: groupList, totalValueInTRY, totalGainInTRY}) => {
+      const totalCostInTRY = totalValueInTRY - totalGainInTRY;
+      const gainPercent =
+        totalCostInTRY > 0 ? (totalGainInTRY / totalCostInTRY) * 100 : 0;
+      return {
+        type,
+        label,
+        assets: groupList,
+        totalValueInTRY,
+        totalGainInTRY,
+        gainPercent,
+      };
+    },
   );
 }

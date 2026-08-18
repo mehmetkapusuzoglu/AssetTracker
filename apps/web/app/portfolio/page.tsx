@@ -2750,13 +2750,19 @@ export default function PortfolioPage() {
       return sortOrder === 'asc' ? comparison : -comparison;
     });
 
-    return groups.map(({ type, label, assets: groupList, totalValueInTRY, totalGainInTRY }) => ({
-      type,
-      label,
-      assets: groupList,
-      totalValueInTRY,
-      totalGainInTRY,
-    }));
+    return groups.map(({ type, label, assets: groupList, totalValueInTRY, totalGainInTRY }) => {
+      const totalCostInTRY = totalValueInTRY - totalGainInTRY;
+      const gainPercent =
+        totalCostInTRY > 0 ? (totalGainInTRY / totalCostInTRY) * 100 : 0;
+      return {
+        type,
+        label,
+        assets: groupList,
+        totalValueInTRY,
+        totalGainInTRY,
+        gainPercent,
+      };
+    });
   }, [
     groupByType,
     assets,
@@ -2777,6 +2783,7 @@ export default function PortfolioPage() {
           assets: Asset[];
           totalValueInTRY: number;
           totalGainInTRY: number;
+          gainPercent: number;
         };
       }
     | { kind: 'asset'; asset: Asset };
@@ -3372,7 +3379,10 @@ export default function PortfolioPage() {
                                 >
                                   {' '}
                                   ({groupMeta.totalGainInTRY >= 0 ? '+' : ''}
-                                  {formatCurrency(groupMeta.totalGainInTRY, 'TRY')})
+                                  {formatCurrency(groupMeta.totalGainInTRY, 'TRY')}
+                                  {' · '}
+                                  {groupMeta.gainPercent >= 0 ? '+' : ''}
+                                  {groupMeta.gainPercent.toFixed(2)}%)
                                 </span>
                               </span>
                               <svg

@@ -44,6 +44,7 @@ import {STORAGE_KEYS} from '@/config';
 import type {Asset, CreateAssetInput} from '@/types';
 import {getTypeMeta} from '@/types';
 import {getValueChangeColor} from '@/theme';
+import {formatPercent} from '@/utils/pnl';
 import {
   filterAndSortAssets,
   groupAssetsByType,
@@ -104,6 +105,8 @@ function AssetGroupHeader({
           <Text style={[styles.groupGain, {color: gainColor}]}>
             {group.totalGainInTRY > 0 ? '+' : ''}
             {formatDisplay(group.totalGainInTRY, 'TRY')}
+            {' · '}
+            {formatPercent(group.gainPercent)}
           </Text>
         </View>
         <Icon
