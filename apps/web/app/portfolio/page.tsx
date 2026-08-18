@@ -1992,7 +1992,7 @@ export default function PortfolioPage() {
           ...prev,
           symbol: details.kod,
           name: details.mobilAciklama,
-          purchasePrice: details.satisNumeric.toFixed(2),
+          purchasePrice: details.satisNumeric.toFixed(4),
           purchaseCurrency: 'TRY',
         }));
       }
@@ -2368,7 +2368,7 @@ export default function PortfolioPage() {
 
         if (details.currentPrice !== undefined && details.currentPrice !== null && details.priceAvailable !== false) {
           const priceStr = typeof details.currentPrice === 'number' 
-            ? details.currentPrice.toFixed(2)
+            ? details.currentPrice.toFixed(4)
             : String(details.currentPrice);
           
           setFormData((prev) => ({
@@ -4167,14 +4167,20 @@ export default function PortfolioPage() {
                 </label>
                 <div className="price-row">
                   <FormNumberField
-                    step={0.01}
+                    step={formData.type === 'crypto' ? 'any' : 0.0001}
                     min={0}
                     value={formData.purchasePrice}
                     onChange={(purchasePrice) =>
                       setFormData({ ...formData, purchasePrice })
                     }
                     warn={Boolean(formData.type === 'stock' && !formData.purchasePrice && formData.symbol)}
-                    placeholder={formData.type === 'stock' && !formData.purchasePrice && formData.symbol ? t('portfolio.enterPriceManually') : "0.00"}
+                    placeholder={
+                      formData.type === 'stock' && !formData.purchasePrice && formData.symbol
+                        ? t('portfolio.enterPriceManually')
+                        : formData.type === 'crypto'
+                          ? '0.00000000'
+                          : '0.0000'
+                    }
                     required
                     aria-label={t('portfolio.purchasePriceTry')}
                   />
@@ -4537,13 +4543,13 @@ export default function PortfolioPage() {
                 </label>
                 <div className="price-row">
                   <FormNumberField
-                    step={0.01}
+                    step={formData.type === 'crypto' ? 'any' : 0.0001}
                     min={0}
                     value={formData.purchasePrice}
                     onChange={(purchasePrice) =>
                       setFormData({ ...formData, purchasePrice })
                     }
-                    placeholder="0.00"
+                    placeholder={formData.type === 'crypto' ? '0.00000000' : '0.0000'}
                     required
                     aria-label={t('portfolio.purchasePriceTry')}
                   />

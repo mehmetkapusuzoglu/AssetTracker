@@ -44,10 +44,10 @@ function nudge(
 export function FormNumberField({
   value,
   onChange,
-  step = 0.01,
+  step = 0.0001,
   min,
   max,
-  placeholder = '0.00',
+  placeholder = '0.0000',
   required = false,
   disabled = false,
   className = '',

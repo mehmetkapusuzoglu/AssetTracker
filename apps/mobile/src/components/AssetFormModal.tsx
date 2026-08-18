@@ -163,7 +163,7 @@ export function AssetFormModal({visible, initial, onClose, onSubmit}: Props) {
           if (!data) return;
           setSymbol(data.kod || 'AG');
           setName(data.mobilAciklama || data.widgetAciklama || 'Gümüş');
-          setPurchasePrice(data.satisNumeric.toFixed(2));
+          setPurchasePrice(data.satisNumeric.toFixed(4));
           setPurchaseCurrency('TRY');
         })
         .finally(() => setLoadingLookup(false));
@@ -275,7 +275,7 @@ export function AssetFormModal({visible, initial, onClose, onSubmit}: Props) {
     try {
       const details = await getStockDetails(item.symbol);
       if (details?.currentPrice != null && details.priceAvailable !== false) {
-        setPurchasePrice(Number(details.currentPrice).toFixed(2));
+        setPurchasePrice(Number(details.currentPrice).toFixed(4));
         setPurchaseCurrency(details.currency || item.currency || 'USD');
         setName(details.name || item.name || item.symbol);
         setWarning('');
@@ -298,7 +298,7 @@ export function AssetFormModal({visible, initial, onClose, onSubmit}: Props) {
       if (details) {
         setSymbol(details.kod);
         setName(details.mobilAciklama);
-        setPurchasePrice(details.satisNumeric.toFixed(2));
+        setPurchasePrice(details.satisNumeric.toFixed(4));
         setPurchaseCurrency('TRY');
       }
     } finally {
