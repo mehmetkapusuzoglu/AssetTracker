@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import axios from 'axios';
 import { resolveSilverSearchKod, type AltinKaynakItem } from '@/lib/altinkaynak-silver';
+import { fetchCryptoQuotedPrice, fetchFundQuotedPrice } from '@/lib/server-market-prices';
 
 // Disable caching for this route
 export const dynamic = 'force-dynamic';
@@ -86,6 +87,67 @@ export async function GET(request: NextRequest) {
       }
     }
 
+    if (type.toUpperCase() === 'FUND') {
+      const fundPrice = await fetchFundQuotedPrice(symbol);
+      if (!fundPrice) {
+        return NextResponse.json(
+          {
+            error: 'Price not found',
+            type,
+            symbol,
+          },
+          { status: 404 }
+        );
+      }
+      return NextResponse.json({
+        type,
+        symbol,
+        price: {
+          value: fundPrice.value,
+          currency: fundPrice.currency,
+          timestamp: new Date().toISOString(),
+        },
+      });
+    }
+
+    if (type.toUpperCase() === 'CRYPTO') {
+      const cryptoPrice = await fetchCryptoQuotedPrice(symbol);
+      if (!cryptoPrice) {
+        return NextResponse.json(
+          {
+            error: 'Price not found',
+            type,
+            symbol,
+          },
+          { status: 404 }
+        );
+      }
+      return NextResponse.json({
+        type,
+        symbol,
+        price: {
+          value: cryptoPrice.value,
+          currency: cryptoPrice.currency,
+          timestamp: new Date().toISOString(),
+        },
+      });
+    }
+
+    if (
+      (type.toUpperCase() === 'CASH' || type.toUpperCase() === 'CURRENCY') &&
+      symbol.toUpperCase() === 'TRY'
+    ) {
+      return NextResponse.json({
+        type,
+        symbol,
+        price: {
+          value: 1,
+          currency: 'TRY',
+          timestamp: new Date().toISOString(),
+        },
+      });
+    }
+
     // Handle GOLD, SILVER, CURRENCY types with Altinkaynak API
     const typeMap: Record<string, string> = {
       'GOLD': 'Gold',
@@ -134,6 +196,17 @@ export async function GET(request: NextRequest) {
       }
       if (type.toUpperCase() === 'SILVER') {
         searchSymbol = resolveSilverSearchKod(symbol, response.data);
+      }
+      if (searchSymbol === 'TRY') {
+        return NextResponse.json({
+          type,
+          symbol,
+          price: {
+            value: 1,
+            currency: 'TRY',
+            timestamp: new Date().toISOString(),
+          },
+        });
       }
 
       const item = response.data.find((row) => row.Kod === searchSymbol);
