@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useCallback, useRef, useMemo, Fragment, type ChangeEvent } from 'react';
+import { useState, useEffect, useCallback, useRef, useMemo, type ChangeEvent } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { useI18n } from '@/lib/i18n';
 import { useTheme } from '@/lib/theme';
@@ -34,6 +34,44 @@ import {
 
 const GUEST_PRICE_REFRESH_DATE_KEY = 'portfolio_guest_price_refresh_date';
 const GUEST_PRICE_REFRESH_COUNT_KEY = 'portfolio_guest_price_refresh_count';
+
+const GROUP_ACCENT: Record<string, { bar: string; icon: string; row: string }> = {
+  stock: {
+    bar: 'border-l-blue-500 bg-blue-50/90 dark:bg-blue-950/40',
+    icon: 'bg-blue-500/15 text-blue-700 dark:text-blue-300',
+    row: 'border-l-blue-500/40',
+  },
+  gold: {
+    bar: 'border-l-yellow-500 bg-yellow-50/90 dark:bg-yellow-950/35',
+    icon: 'bg-yellow-500/20 text-yellow-700 dark:text-yellow-300',
+    row: 'border-l-yellow-500/40',
+  },
+  currency: {
+    bar: 'border-l-green-500 bg-green-50/90 dark:bg-green-950/35',
+    icon: 'bg-green-500/15 text-green-700 dark:text-green-300',
+    row: 'border-l-green-500/40',
+  },
+  cash: {
+    bar: 'border-l-indigo-500 bg-indigo-50/90 dark:bg-indigo-950/35',
+    icon: 'bg-indigo-500/15 text-indigo-700 dark:text-indigo-300',
+    row: 'border-l-indigo-500/40',
+  },
+  silver: {
+    bar: 'border-l-slate-400 bg-slate-100/90 dark:bg-slate-800/60',
+    icon: 'bg-slate-500/15 text-slate-700 dark:text-slate-200',
+    row: 'border-l-slate-400/40',
+  },
+  fund: {
+    bar: 'border-l-purple-500 bg-purple-50/90 dark:bg-purple-950/35',
+    icon: 'bg-purple-500/15 text-purple-700 dark:text-purple-300',
+    row: 'border-l-purple-500/40',
+  },
+  crypto: {
+    bar: 'border-l-orange-500 bg-orange-50/90 dark:bg-orange-950/35',
+    icon: 'bg-orange-500/15 text-orange-700 dark:text-orange-300',
+    row: 'border-l-orange-500/40',
+  },
+};
 
 export default function PortfolioPage() {
   const { t, language } = useI18n();
@@ -104,6 +142,7 @@ export default function PortfolioPage() {
   const [sortOrder, setSortOrder] = useState<'asc' | 'desc'>('asc');
   const [groupByType, setGroupByType] = useState(false);
   const [groupByTypeReady, setGroupByTypeReady] = useState(false);
+  const [expandedGroups, setExpandedGroups] = useState<Set<string>>(() => new Set());
   const [sortPrefsReady, setSortPrefsReady] = useState(false);
   const [pendingImportAssets, setPendingImportAssets] = useState<Asset[] | null>(null);
   const [showImportModal, setShowImportModal] = useState(false);
@@ -210,6 +249,21 @@ export default function PortfolioPage() {
       // ignore
     }
   }, [groupByType, groupByTypeReady]);
+
+  useEffect(() => {
+    if (!groupByType) {
+      setExpandedGroups(new Set());
+    }
+  }, [groupByType]);
+
+  const toggleGroup = useCallback((type: string) => {
+    setExpandedGroups((prev) => {
+      const next = new Set(prev);
+      if (next.has(type)) next.delete(type);
+      else next.add(type);
+      return next;
+    });
+  }, []);
 
   // Restore sort / filter criteria
   useEffect(() => {
@@ -2714,6 +2768,35 @@ export default function PortfolioPage() {
     sortOrder,
   ]);
 
+  type PortfolioTableRow =
+    | {
+        kind: 'header';
+        group: {
+          type: string;
+          label: string;
+          assets: Asset[];
+          totalValueInTRY: number;
+          totalGainInTRY: number;
+        };
+      }
+    | { kind: 'asset'; asset: Asset };
+
+  const tableRows = useMemo<PortfolioTableRow[]>(() => {
+    if (groupByType && groupedAssets) {
+      const rows: PortfolioTableRow[] = [];
+      for (const group of groupedAssets) {
+        rows.push({ kind: 'header', group });
+        if (expandedGroups.has(group.type)) {
+          for (const asset of group.assets) {
+            rows.push({ kind: 'asset', asset });
+          }
+        }
+      }
+      return rows;
+    }
+    return filteredAndSortedAssets.map((asset) => ({ kind: 'asset', asset }));
+  }, [groupByType, groupedAssets, expandedGroups, filteredAndSortedAssets]);
+
   const formatCurrency = useCallback((value: number, currency: string = 'TRY') => {
     // Convert to selected currency if needed
     let displayValue = value;
@@ -3242,63 +3325,29 @@ export default function PortfolioPage() {
                     </td>
                   </tr>
                 ) : (
-                  (groupByType && groupedAssets
-                    ? groupedAssets.flatMap((g) => g.assets)
-                    : filteredAndSortedAssets
-                  ).map((asset, index, list) => {
-                    const prev = index > 0 ? list[index - 1] : null;
-                    const showGroupHeader =
-                      Boolean(groupByType) &&
-                      (!prev || prev.type.toLowerCase() !== asset.type.toLowerCase());
-                    const groupMeta =
-                      showGroupHeader && groupedAssets
-                        ? groupedAssets.find((g) => g.type === asset.type.toLowerCase())
-                        : null;
-                    return (
-                    <Fragment key={asset.id}>
-                      {showGroupHeader && groupMeta && (
-                        <tr className="group-type-header">
+                  tableRows.map((row) => {
+                    if (row.kind === 'header') {
+                      const groupMeta = row.group;
+                      const expanded = expandedGroups.has(groupMeta.type);
+                      const accent = GROUP_ACCENT[groupMeta.type] || {
+                        bar: 'border-l-gray-400 bg-slate-100/90 dark:bg-slate-800/50',
+                        icon: 'bg-gray-500/15 text-gray-700 dark:text-gray-200',
+                        row: 'border-l-gray-400/40',
+                      };
+                      return (
+                        <tr key={`group-${groupMeta.type}`} className="group-type-header">
                           <td
                             colSpan={8}
                             className="!py-0 !px-0 border-t-2 border-slate-200 dark:border-slate-600"
                           >
-                            <div
-                              className={`flex flex-wrap items-center gap-x-4 gap-y-1 px-4 py-3 border-l-4 ${
-                                groupMeta.type === 'stock'
-                                  ? 'border-l-blue-500 bg-blue-50/90 dark:bg-blue-950/40'
-                                  : groupMeta.type === 'gold'
-                                  ? 'border-l-yellow-500 bg-yellow-50/90 dark:bg-yellow-950/35'
-                                  : groupMeta.type === 'currency'
-                                  ? 'border-l-green-500 bg-green-50/90 dark:bg-green-950/35'
-                                  : groupMeta.type === 'cash'
-                                  ? 'border-l-indigo-500 bg-indigo-50/90 dark:bg-indigo-950/35'
-                                  : groupMeta.type === 'silver'
-                                  ? 'border-l-slate-400 bg-slate-100/90 dark:bg-slate-800/60'
-                                  : groupMeta.type === 'fund'
-                                  ? 'border-l-purple-500 bg-purple-50/90 dark:bg-purple-950/35'
-                                  : groupMeta.type === 'crypto'
-                                  ? 'border-l-orange-500 bg-orange-50/90 dark:bg-orange-950/35'
-                                  : 'border-l-gray-400 bg-slate-100/90 dark:bg-slate-800/50'
-                              }`}
+                            <button
+                              type="button"
+                              onClick={() => toggleGroup(groupMeta.type)}
+                              aria-expanded={expanded}
+                              className={`w-full flex flex-wrap items-center gap-x-4 gap-y-1 px-4 py-3 border-l-4 text-left cursor-pointer hover:brightness-[0.98] dark:hover:brightness-110 transition ${accent.bar}`}
                             >
                               <span
-                                className={`inline-flex items-center justify-center w-8 h-8 rounded-lg shrink-0 ${
-                                  groupMeta.type === 'stock'
-                                    ? 'bg-blue-500/15 text-blue-700 dark:text-blue-300'
-                                    : groupMeta.type === 'gold'
-                                    ? 'bg-yellow-500/20 text-yellow-700 dark:text-yellow-300'
-                                    : groupMeta.type === 'currency'
-                                    ? 'bg-green-500/15 text-green-700 dark:text-green-300'
-                                    : groupMeta.type === 'cash'
-                                    ? 'bg-indigo-500/15 text-indigo-700 dark:text-indigo-300'
-                                    : groupMeta.type === 'silver'
-                                    ? 'bg-slate-500/15 text-slate-700 dark:text-slate-200'
-                                    : groupMeta.type === 'fund'
-                                    ? 'bg-purple-500/15 text-purple-700 dark:text-purple-300'
-                                    : groupMeta.type === 'crypto'
-                                    ? 'bg-orange-500/15 text-orange-700 dark:text-orange-300'
-                                    : 'bg-gray-500/15 text-gray-700 dark:text-gray-200'
-                                }`}
+                                className={`inline-flex items-center justify-center w-8 h-8 rounded-lg shrink-0 ${accent.icon}`}
                                 title={groupMeta.label}
                               >
                                 {getAssetTypeIcon(groupMeta.type, 'w-5 h-5')}
@@ -3326,31 +3375,36 @@ export default function PortfolioPage() {
                                   {formatCurrency(groupMeta.totalGainInTRY, 'TRY')})
                                 </span>
                               </span>
-                            </div>
+                              <svg
+                                className={`w-4 h-4 shrink-0 text-slate-500 dark:text-slate-400 transition-transform ${
+                                  expanded ? 'rotate-180' : ''
+                                }`}
+                                fill="none"
+                                stroke="currentColor"
+                                viewBox="0 0 24 24"
+                                aria-hidden
+                              >
+                                <path
+                                  strokeLinecap="round"
+                                  strokeLinejoin="round"
+                                  strokeWidth={2}
+                                  d="M19 9l-7 7-7-7"
+                                />
+                              </svg>
+                            </button>
                           </td>
                         </tr>
-                      )}
+                      );
+                    }
+
+                    const asset = row.asset;
+                    const typeKey = asset.type.toLowerCase();
+                    const rowAccent = GROUP_ACCENT[typeKey]?.row || 'border-l-gray-400/40';
+                    return (
                   <tr
+                    key={asset.id}
                     className={`hover:bg-gray-50 dark:hover:bg-gray-700 transition-colors ${
-                      groupByType
-                        ? `border-l-4 ${
-                            asset.type.toLowerCase() === 'stock'
-                              ? 'border-l-blue-500/40'
-                              : asset.type.toLowerCase() === 'gold'
-                              ? 'border-l-yellow-500/40'
-                              : asset.type.toLowerCase() === 'currency'
-                              ? 'border-l-green-500/40'
-                              : asset.type.toLowerCase() === 'cash'
-                              ? 'border-l-indigo-500/40'
-                              : asset.type.toLowerCase() === 'silver'
-                              ? 'border-l-slate-400/40'
-                              : asset.type.toLowerCase() === 'fund'
-                              ? 'border-l-purple-500/40'
-                              : asset.type.toLowerCase() === 'crypto'
-                              ? 'border-l-orange-500/40'
-                              : 'border-l-gray-400/40'
-                          }`
-                        : ''
+                      groupByType ? `border-l-4 ${rowAccent}` : ''
                     }`}
                   >
                     {!groupByType && (
@@ -3542,7 +3596,6 @@ export default function PortfolioPage() {
                       </div>
                     </td>
                   </tr>
-                    </Fragment>
                     );
                   })
                 )}
