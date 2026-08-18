@@ -29,6 +29,7 @@ import type {UserProfile, UserRole, UserStatus} from '@/types';
 import {isSameCalendarDay} from '@/types';
 import type {MembershipPlanId} from '@/utils/membership';
 import {roleFromPlanId} from '@/utils/membership';
+import {syncValuationReminderFromProfile} from '@/services/valuation-reminder';
 
 type AuthContextValue = {
   user: User | null;
@@ -190,6 +191,7 @@ export function AuthProvider({children}: {children: React.ReactNode}) {
           (await buildFallbackProfile(nextUser));
         setProfile(nextProfile);
         setLoading(false);
+        void syncValuationReminderFromProfile(nextProfile.lastPriceRefreshAt);
 
         try {
           const ref = doc(getFirebaseDb(), USERS_COLLECTION, nextUser.uid);
@@ -197,9 +199,12 @@ export function AuthProvider({children}: {children: React.ReactNode}) {
             ref,
             snap => {
               if (snap.exists()) {
-                setProfile(
-                  mapProfile(nextUser.uid, snap.data() as Record<string, unknown>),
+                const mapped = mapProfile(
+                  nextUser.uid,
+                  snap.data() as Record<string, unknown>,
                 );
+                setProfile(mapped);
+                void syncValuationReminderFromProfile(mapped.lastPriceRefreshAt);
               }
             },
             () => undefined,

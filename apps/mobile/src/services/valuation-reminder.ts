@@ -9,7 +9,8 @@ import notifee, {
   TimestampTrigger,
   TriggerType,
 } from '@notifee/react-native';
-import {STORAGE_KEYS} from '@/config';
+import {API_BASE_URL, STORAGE_KEYS} from '@/config';
+import {isSameCalendarDay} from '@/types';
 import {requestOpenPortfolio} from '@/navigation/navigationRef';
 
 export const VALUATION_REMINDER_ID = 'daily-valuation-reminder';
@@ -27,9 +28,34 @@ export function localDateKey(date = new Date()): string {
   return `${y}-${m}-${d}`;
 }
 
+async function hasCloudValuedToday(): Promise<boolean> {
+  try {
+    const token = await AsyncStorage.getItem(STORAGE_KEYS.authToken);
+    if (!token) return false;
+    const response = await fetch(`${API_BASE_URL}/api/auth/profile`, {
+      method: 'GET',
+      headers: {
+        Authorization: `Bearer ${token}`,
+        'Content-Type': 'application/json',
+      },
+    });
+    if (!response.ok) return false;
+    const data = await response.json();
+    return isSameCalendarDay(data?.profile?.lastPriceRefreshAt);
+  } catch {
+    return false;
+  }
+}
+
+/** True if this device or the signed-in cloud profile already valued today. */
 export async function hasValuedToday(): Promise<boolean> {
   const stored = await AsyncStorage.getItem(STORAGE_KEYS.lastValuationDate);
-  return stored === localDateKey();
+  if (stored === localDateKey()) return true;
+  const cloud = await hasCloudValuedToday();
+  if (cloud) {
+    await AsyncStorage.setItem(STORAGE_KEYS.lastValuationDate, localDateKey());
+  }
+  return cloud;
 }
 
 export async function markValuationDoneToday(): Promise<void> {
@@ -41,6 +67,24 @@ export async function markValuationDoneToday(): Promise<void> {
     // ignore cancel errors
   }
   await scheduleNextValuationReminder();
+}
+
+/** When web (or another device) refreshes prices, drop today's local noon reminder. */
+export async function syncValuationReminderFromProfile(
+  lastPriceRefreshAt?: string | null,
+): Promise<void> {
+  if (!isSameCalendarDay(lastPriceRefreshAt)) return;
+  const stored = await AsyncStorage.getItem(STORAGE_KEYS.lastValuationDate);
+  if (stored === localDateKey()) {
+    try {
+      await notifee.cancelTriggerNotification(VALUATION_REMINDER_ID);
+      await notifee.cancelNotification(VALUATION_REMINDER_ID);
+    } catch {
+      // ignore
+    }
+    return;
+  }
+  await markValuationDoneToday();
 }
 
 function nextEligibleNoon(valuedToday: boolean): Date {
@@ -143,6 +187,16 @@ async function onReminderEvent({type, detail}: Event): Promise<void> {
     type === EventType.DELIVERED &&
     detail.notification?.id === VALUATION_REMINDER_ID
   ) {
+    // Local noon alarm cannot see web activity until JS runs — dismiss if
+    // Firestore already has today's lastPriceRefreshAt.
+    const valued = await hasValuedToday();
+    if (valued) {
+      try {
+        await notifee.cancelNotification(VALUATION_REMINDER_ID);
+      } catch {
+        // ignore
+      }
+    }
     await scheduleNextValuationReminder();
     return;
   }
