@@ -2869,8 +2869,8 @@ export default function PortfolioPage() {
           
         {/* Loading Overlay for Price Update */}
         {updatingPrices && (
-          <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-[99999] pointer-events-auto" style={{ position: 'fixed', top: 0, left: 0, right: 0, bottom: 0, zIndex: 99999 }}>
-            <div className="bg-white dark:bg-gray-800 backdrop-blur-md rounded-2xl p-8 max-w-md w-full mx-4 shadow-2xl" style={{ position: 'relative', zIndex: 99999 }}>
+          <div className="fixed inset-0 bg-black/40 flex items-center justify-center z-[99999] pointer-events-auto" style={{ position: 'fixed', top: 0, left: 0, right: 0, bottom: 0, zIndex: 99999 }}>
+            <div className="bg-transparent border-0 shadow-none rounded-none p-8 max-w-md w-full mx-4" style={{ position: 'relative', zIndex: 99999 }}>
               <div className="text-center">
                 {/* Currency Icons Dancing Animation */}
                 <div className="relative h-32 flex items-center justify-center gap-8">
@@ -2914,7 +2914,7 @@ export default function PortfolioPage() {
                 
                 {/* Loading Text at Bottom */}
                 <div className="mt-6">
-                  <p className="text-sm text-gray-700 dark:text-gray-300 font-medium">
+                  <p className="text-sm text-white font-medium drop-shadow-md">
                     Varlıkların değerlemesi yapılıyor...
                   </p>
                 </div>
