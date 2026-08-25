@@ -79,34 +79,51 @@ function isSpreadAsset(type: string): boolean {
   return SPREAD_ASSET_TYPES.has(type.toLowerCase());
 }
 
+function spreadLiquidationFromBuyPrice(
+  asset: Asset,
+  exchangeRates: Map<string, number>,
+): number | null {
+  const buyPrice =
+    asset.currentBuyPrice != null && asset.currentBuyPrice > 0
+      ? asset.currentBuyPrice
+      : null;
+  if (buyPrice == null) {
+    return null;
+  }
+
+  const currency = asset.currentCurrency || asset.purchaseCurrency || 'TRY';
+  const liquidationValue = asset.quantity * buyPrice;
+  if (currency === 'TRY') {
+    return liquidationValue;
+  }
+
+  const rate = exchangeRates.get(`${currency}_TRY`);
+  return rate ? liquidationValue * rate : null;
+}
+
 function liquidationValueInTRYForAsset(
   asset: Asset,
   exchangeRates: Map<string, number>,
 ): number {
-  if (typeof asset.liquidationValueInTRY === 'number') {
-    return asset.liquidationValueInTRY;
-  }
-
   const currency = asset.currentCurrency || asset.purchaseCurrency || 'TRY';
 
   if (isSpreadAsset(asset.type)) {
-    const buyPrice =
-      asset.currentBuyPrice != null && asset.currentBuyPrice > 0
-        ? asset.currentBuyPrice
-        : null;
-    if (buyPrice == null) {
-      return 0;
+    const fromBuyPrice = spreadLiquidationFromBuyPrice(asset, exchangeRates);
+    if (fromBuyPrice != null && fromBuyPrice > 0) {
+      return fromBuyPrice;
     }
 
-    const liquidationValue = asset.quantity * buyPrice;
-    if (currency === 'TRY') {
-      return liquidationValue;
+    if (
+      typeof asset.liquidationValueInTRY === 'number' &&
+      asset.liquidationValueInTRY > 0
+    ) {
+      return asset.liquidationValueInTRY;
     }
 
-    const rate = exchangeRates.get(`${currency}_TRY`);
-    return rate ? liquidationValue * rate : 0;
+    return 0;
   }
 
+  // Stocks, funds, crypto, cash — no meaningful bid/ask spread in our quotes
   if (asset.currentValueInTRY > 0) {
     return asset.currentValueInTRY;
   }
@@ -1369,11 +1386,15 @@ export default function PortfolioPage() {
             const purchaseValueInTRY = await convertToTRY(asset.quantity * asset.purchasePrice, asset.purchaseCurrency);
             const gainInTRY = currentValueInTRY - purchaseValueInTRY;
             
-            return {
-              ...asset,
-              currentValueInTRY,
-              gainInTRY,
-            };
+            return enrichAssetMarketQuotes(
+              {
+                ...asset,
+                currentValueInTRY,
+                gainInTRY,
+                liquidationValueInTRY: currentValueInTRY,
+              },
+              exchangeRates,
+            );
           }
           
           // FUND, SILVER, and CRYPTO assets are handled separately above, preserve their updated state
@@ -1429,11 +1450,14 @@ export default function PortfolioPage() {
           const purchaseValueInTRY = await convertToTRY(asset.quantity * asset.purchasePrice, asset.purchaseCurrency);
           const gainInTRY = currentValueInTRY - purchaseValueInTRY;
           
-          return {
-            ...asset,
-            currentValueInTRY,
-            gainInTRY,
-          };
+          return enrichAssetMarketQuotes(
+            {
+              ...asset,
+              currentValueInTRY,
+              gainInTRY,
+            },
+            exchangeRates,
+          );
         }));
       }
       if (updatedCount > 0) {
@@ -1485,14 +1509,14 @@ export default function PortfolioPage() {
               const prevAsset = prevAssets.find(a => a.id === asset.id);
               if (prevAsset && (prevAsset.currentPrice !== asset.currentPrice || prevAsset.currentValue !== asset.currentValue)) {
                 console.log(`🔒 Preserving updated ${asset.type} ${asset.symbol} with price:`, prevAsset.currentPrice);
-                return prevAsset; // Keep the already-updated version - DO NOT OVERRIDE
+                return enrichAssetMarketQuotes(prevAsset, exchangeRates);
               }
-              return asset;
+              return enrichAssetMarketQuotes(asset, exchangeRates);
             }
             
             // For other assets, use the updated version if available
             const updatedAsset = updatedAssetsMap.get(asset.id);
-            return updatedAsset || asset; // Use updated version if exists, otherwise keep original
+            return enrichAssetMarketQuotes(updatedAsset || asset, exchangeRates);
           });
           
           // Add any new assets that weren't in the base list (for new asset additions)
@@ -1534,6 +1558,17 @@ export default function PortfolioPage() {
         setPriceUpdateError(null); // Clear error on success
         console.log(`✅ Total updated: ${totalUpdated} assets (${updatedCount} regular including stocks, ${fundUpdatedCount} funds, ${silverUpdatedCount} silver, ${cryptoUpdatedCount} crypto)`);
         notifyAfterPriceUpdateRef.current = true;
+
+        // Reconcile buy/sell quote fields after all per-type updates (fund/silver/crypto/bulk)
+        setAssets((prevAssets) => {
+          const reconciled = prevAssets.map((asset) =>
+            enrichAssetMarketQuotes(asset, exchangeRates),
+          );
+          calculateTotals(reconciled, false);
+          calculateTotalPurchaseValueAtCurrentBuyPrice(reconciled);
+          saveAssetsToStorage(reconciled);
+          return reconciled;
+        });
       }
     } catch (error: any) {
       console.error('Error updating prices:', error);
