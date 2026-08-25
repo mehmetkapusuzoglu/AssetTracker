@@ -26,15 +26,21 @@ function priceKey(type: string, symbol: string): string {
 type BulkPrice = {
   type: string;
   symbol: string;
-  price: { value: number; currency: string; timestamp: string };
+  price: { value: number; buyValue: number; currency: string; timestamp: string };
 };
 
-function quoted(asset: BulkAsset, value: number, currency: string): BulkPrice {
+function quoted(
+  asset: BulkAsset,
+  value: number,
+  currency: string,
+  buyValue?: number,
+): BulkPrice {
   return {
     type: asset.type,
     symbol: asset.symbol,
     price: {
       value,
+      buyValue: buyValue ?? value,
       currency,
       timestamp: new Date().toISOString(),
     },
@@ -95,7 +101,9 @@ async function fetchMetalPrices(golds: BulkAsset[], silvers: BulkAsset[]): Promi
         console.warn(`No price found for ${asset.type}:${asset.symbol}`);
         continue;
       }
-      results.push(quoted(asset, parseAltinPrice(item.Satis), 'TRY'));
+      const sell = parseAltinPrice(item.Satis);
+      const buy = parseAltinPrice(item.Alis);
+      results.push(quoted(asset, sell, 'TRY', buy > 0 ? buy : sell));
     }
     return results;
   } catch (providerError: unknown) {
@@ -128,7 +136,9 @@ async function fetchFxPrices(currencies: BulkAsset[]): Promise<BulkPrice[]> {
         console.warn(`No price found for ${asset.type}:${asset.symbol}`);
         continue;
       }
-      results.push(quoted(asset, parseAltinPrice(item.Satis), 'TRY'));
+      const sell = parseAltinPrice(item.Satis);
+      const buy = parseAltinPrice(item.Alis);
+      results.push(quoted(asset, sell, 'TRY', buy > 0 ? buy : sell));
     }
   } catch (providerError: unknown) {
     const message =

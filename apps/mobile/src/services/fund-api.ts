@@ -1,11 +1,11 @@
-import {API_BASE_URL} from '@/config';
+import {fetchFromApi} from '@/services/api-url';
 import type {Fund, FundPrice} from '@/types';
 
 export type {Fund, FundPrice};
 
 export async function getFundList(): Promise<Fund[]> {
   try {
-    const response = await fetch(`${API_BASE_URL}/api/funds`);
+    const response = await fetchFromApi('/api/funds');
     if (!response.ok) return [];
     const data = await response.json();
     if (Array.isArray(data)) return data;
@@ -20,8 +20,8 @@ export async function getFundList(): Promise<Fund[]> {
 
 export async function getFundPrice(fundKod: string): Promise<FundPrice | null> {
   try {
-    const response = await fetch(
-      `${API_BASE_URL}/api/fund-price/${encodeURIComponent(fundKod)}?t=${Date.now()}`,
+    const response = await fetchFromApi(
+      `/api/fund-price/${encodeURIComponent(fundKod)}?t=${Date.now()}`,
     );
     if (!response.ok) return null;
     const data = await response.json();

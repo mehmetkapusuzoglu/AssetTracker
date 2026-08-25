@@ -7,3 +7,4 @@ export * from './dashboard-analytics';
 export * from './ai-insight';
 export * from './activity';
 export * from './portfolio-filter';
+export * from './layout';

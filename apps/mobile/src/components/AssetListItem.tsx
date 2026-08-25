@@ -84,14 +84,16 @@ export function AssetListItem({
 
   const renderRightActions = useCallback(() => {
     return (
-      <RectButton
-        style={[styles.deleteAction, {backgroundColor: colors.error}]}
-        onPress={handleDeletePress}
-        accessibilityRole="button"
-        accessibilityLabel={t('portfolio.delete')}>
-        <Icon name="trash-2" size={22} color="#fff" />
-        <Text style={styles.deleteLabel}>{t('portfolio.delete')}</Text>
-      </RectButton>
+      <View style={styles.deleteContainer}>
+        <RectButton
+          style={[styles.deleteAction, {backgroundColor: colors.error}]}
+          onPress={handleDeletePress}
+          accessibilityRole="button"
+          accessibilityLabel={t('portfolio.delete')}>
+          <Icon name="trash-2" size={22} color="#fff" />
+          <Text style={styles.deleteLabel}>{t('portfolio.delete')}</Text>
+        </RectButton>
+      </View>
     );
   }, [colors.error, handleDeletePress, t]);
 
@@ -172,7 +174,6 @@ export function AssetListItem({
             {formatCurrency(asset.gain, asset.purchaseCurrency)}
           </Text>
           <Text style={[styles.gainPct, {color: gainColor}]}>
-            {asset.gainPercent >= 0 ? '+' : ''}
             {formatPercent(asset.gainPercent)}
           </Text>
         </View>
@@ -183,6 +184,10 @@ export function AssetListItem({
   );
 }
 
+const CARD_RADIUS = 12;
+const DELETE_WIDTH = 80;
+const ACTION_GAP = 8;
+
 const styles = StyleSheet.create({
   swipeContainer: {
     marginBottom: 10,
@@ -191,7 +196,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     borderWidth: 1,
-    borderRadius: 12,
+    borderRadius: CARD_RADIUS,
     paddingVertical: 12,
     paddingHorizontal: 12,
     gap: 10,
@@ -201,11 +206,17 @@ const styles = StyleSheet.create({
     shadowRadius: 2,
     elevation: 1,
   },
+  deleteContainer: {
+    width: DELETE_WIDTH + ACTION_GAP,
+    marginLeft: ACTION_GAP,
+    alignSelf: 'stretch',
+  },
   deleteAction: {
-    width: 88,
+    flex: 1,
     justifyContent: 'center',
     alignItems: 'center',
     gap: 4,
+    borderRadius: CARD_RADIUS,
   },
   deleteLabel: {
     color: '#fff',

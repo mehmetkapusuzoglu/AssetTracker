@@ -29,6 +29,7 @@ import {getCurrencyTypes, getCurrencyDetails} from '@/services/currency-api';
 import {getFundList, getFundPrice} from '@/services/fund-api';
 import {getCryptoList, getCryptoPrice} from '@/services/crypto-api';
 import {getSilverData} from '@/services/silver-api';
+import {modalPresentationStyle} from '@/utils/layout';
 
 const TYPES = [
   'stock',
@@ -461,7 +462,11 @@ export function AssetFormModal({visible, initial, onClose, onSubmit}: Props) {
   ];
 
   return (
-    <Modal visible={visible} animationType="slide" onRequestClose={onClose}>
+    <Modal
+      visible={visible}
+      animationType="slide"
+      presentationStyle={modalPresentationStyle()}
+      onRequestClose={onClose}>
       <View style={[styles.wrap, {backgroundColor: colors.background}]}>
         <ScrollView
           contentContainerStyle={styles.content}

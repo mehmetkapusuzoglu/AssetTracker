@@ -2,13 +2,17 @@
  * Mobile client runtime config (public values only).
  * Never put Admin SDK keys, SMTP passwords, or bootstrap admin passwords here.
  */
-export const API_BASE_URL = 'https://asset-tracker-sooty.vercel.app';
+export const API_PRIMARY_URL = 'https://www.assettracker.com.tr';
+export const API_FALLBACK_URL = 'https://asset-tracker-sooty.vercel.app';
+
+/** Default API origin (primary). Use getApiBaseUrl() for the active origin at runtime. */
+export const API_BASE_URL = API_PRIMARY_URL;
 
 /** Public legal pages hosted with the web app (Play / App Store disclosures). */
 export const LEGAL_URLS = {
-  privacy: `${API_BASE_URL}/privacy`,
-  terms: `${API_BASE_URL}/terms`,
-  kvkk: `${API_BASE_URL}/kvkk`,
+  privacy: `${API_PRIMARY_URL}/privacy`,
+  terms: `${API_PRIMARY_URL}/terms`,
+  kvkk: `${API_PRIMARY_URL}/kvkk`,
 } as const;
 
 export const BIST_API_BASE_URL = 'https://asset-api-three.vercel.app';

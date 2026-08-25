@@ -22,7 +22,7 @@ Configure Firebase (client keys) in `src/config.ts`:
 - `FIREBASE_CONFIG.appId`
 - optional overrides for authDomain / projectId
 
-`API_BASE_URL` defaults to the production web app (`https://asset-tracker-sooty.vercel.app`).
+`API_BASE_URL` defaults to `https://www.assettracker.com.tr` (fallback: `https://asset-tracker-sooty.vercel.app`).
 
 ## Run (Android)
 

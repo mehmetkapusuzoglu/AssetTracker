@@ -1,4 +1,4 @@
-import {API_BASE_URL} from '@/config';
+import {fetchFromApi} from '@/services/api-url';
 import type {SilverType} from '@/types';
 
 export type {SilverType};
@@ -75,7 +75,7 @@ async function getSilverFromAltinkaynak(): Promise<SilverType | null> {
 
 export async function getSilverData(): Promise<SilverType | null> {
   try {
-    const response = await fetch(`${API_BASE_URL}/api/v1/silver`);
+    const response = await fetchFromApi('/api/v1/silver');
     if (response.ok) {
       const data = await response.json();
       if (data?.silver?.satisNumeric > 0) {
@@ -96,7 +96,7 @@ export async function getSilverData(): Promise<SilverType | null> {
 
 export async function getSilverTypes(): Promise<SilverType[]> {
   try {
-    const response = await fetch(`${API_BASE_URL}/api/v1/silver/types`);
+    const response = await fetchFromApi('/api/v1/silver/types');
     if (response.ok) {
       const data = await response.json();
       if (Array.isArray(data?.silverTypes) && data.silverTypes.length > 0) {

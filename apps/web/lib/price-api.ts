@@ -60,6 +60,7 @@ export async function fetchCurrentPrice(
 
 export interface PriceWithCurrency {
   value: number;
+  buyValue: number;
   currency: string;
 }
 
@@ -149,6 +150,7 @@ export async function fetchMultiplePrices(
         const key = `${item.type.toUpperCase()}:${item.symbol.toUpperCase()}`;
         prices.set(key, {
           value: item.price.value,
+          buyValue: item.price.buyValue ?? item.price.value,
           currency: item.price.currency,
         });
         console.log(`💰 Price for ${key}:`, item.price.value, item.price.currency);

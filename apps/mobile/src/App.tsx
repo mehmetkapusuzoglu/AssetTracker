@@ -1,5 +1,6 @@
-import React, {useEffect} from 'react';
-import {ActivityIndicator, StatusBar, StyleSheet} from 'react-native';
+import React, {useCallback, useEffect, useState} from 'react';
+import {StatusBar, StyleSheet} from 'react-native';
+import {SplashScreen} from '@/components/SplashScreen';
 import {GestureHandlerRootView} from 'react-native-gesture-handler';
 import {NavigationContainer, DefaultTheme, DarkTheme} from '@react-navigation/native';
 import {SafeAreaProvider} from 'react-native-safe-area-context';
@@ -14,11 +15,13 @@ import {useAuth} from '@/store/AuthProvider';
 import {isDimThemeMode, getCanvasGradient} from '@/theme';
 import {initValuationReminders} from '@/services/valuation-reminder';
 import {recordAppOpenOnce} from '@/services/analytics-api';
-import {Screen} from '@/components/ui';
 
+/** Splash stays up until auth is ready and the title paint animation finishes. */
 function NavigationRoot() {
   const {theme, colors} = useTheme();
   const {loading: authLoading} = useAuth();
+  const [animDone, setAnimDone] = useState(false);
+  const showSplash = authLoading || !animDone;
   const dim = isDimThemeMode(theme);
   const statusBarBg = getCanvasGradient(theme)[0];
   const navTheme = {
@@ -44,21 +47,21 @@ function NavigationRoot() {
     return () => unsubscribe?.();
   }, []);
 
+  const handleSplashFinish = useCallback(() => setAnimDone(true), []);
+
   useEffect(() => {
-    if (authLoading) return;
+    if (showSplash) return;
     void recordAppOpenOnce();
-  }, [authLoading]);
+  }, [showSplash]);
 
   return (
     <>
       <StatusBar
-        barStyle={dim ? 'light-content' : 'dark-content'}
-        backgroundColor={statusBarBg}
+        barStyle={showSplash ? 'light-content' : dim ? 'light-content' : 'dark-content'}
+        backgroundColor={showSplash ? '#061018' : statusBarBg}
       />
-      {authLoading ? (
-        <Screen style={styles.boot}>
-          <ActivityIndicator color={colors.primary} size="large" />
-        </Screen>
+      {showSplash ? (
+        <SplashScreen onFinish={handleSplashFinish} />
       ) : (
         <NavigationContainer
           ref={navigationRef}
@@ -85,5 +88,4 @@ export default function App() {
 
 const styles = StyleSheet.create({
   root: {flex: 1},
-  boot: {flex: 1, alignItems: 'center', justifyContent: 'center'},
 });

@@ -14,6 +14,23 @@ if linkage != nil
   use_frameworks! :linkage => linkage.to_sym
 end
 
+def patch_fmt_for_xcode26(installer)
+  fmt_base = File.join(installer.sandbox.root, 'fmt', 'include', 'fmt', 'base.h')
+  return unless File.exist?(fmt_base)
+
+  content = File.read(fmt_base)
+  patched = content.gsub(
+    /#elif defined\(__apple_build_version__\) && __apple_build_version__ < 14000029L\n#  define FMT_USE_CONSTEVAL 0  \/\/ consteval is broken in Apple clang < 14\./,
+    "#elif defined(__apple_build_version__)\n#  define FMT_USE_CONSTEVAL 0  // consteval is broken in Apple clang (Xcode 26+ workaround)."
+  )
+
+  return if patched == content
+
+  File.chmod(0o644, fmt_base)
+  File.write(fmt_base, patched)
+  Pod::UI.puts 'Patched fmt/base.h for Xcode 26+ compatibility'.green
+end
+
 target 'AssetTrackerMobile' do
   config = use_native_modules!
 
@@ -36,5 +53,16 @@ target 'AssetTrackerMobile' do
       :mac_catalyst_enabled => false,
       # :ccache_enabled => true
     )
+
+    # Xcode 26+ ships a stricter Clang that rejects fmt 11.x consteval usage.
+    installer.pods_project.targets.each do |target|
+      next unless target.name == 'fmt'
+
+      target.build_configurations.each do |build_config|
+        build_config.build_settings['CLANG_CXX_LANGUAGE_STANDARD'] = 'c++17'
+      end
+    end
+
+    patch_fmt_for_xcode26(installer)
   end
 end

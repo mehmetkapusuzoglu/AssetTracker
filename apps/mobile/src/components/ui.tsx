@@ -14,6 +14,7 @@ import Icon from 'react-native-vector-icons/Feather';
 import {useTheme} from '@/store/ThemeProvider';
 import {bodyText, typography} from '@/theme';
 import {ScreenBackground} from '@/components/ScreenBackground';
+import {ContentWidth} from '@/components/ContentWidth';
 
 export function Screen({
   children,
@@ -25,7 +26,7 @@ export function Screen({
   return (
     <View style={[styles.screen, style]}>
       <ScreenBackground />
-      {children}
+      <ContentWidth>{children}</ContentWidth>
     </View>
   );
 }

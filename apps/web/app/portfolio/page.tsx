@@ -73,6 +73,172 @@ const GROUP_ACCENT: Record<string, { bar: string; icon: string; row: string }> =
   },
 };
 
+const SPREAD_ASSET_TYPES = new Set(['gold', 'silver', 'currency']);
+
+function isSpreadAsset(type: string): boolean {
+  return SPREAD_ASSET_TYPES.has(type.toLowerCase());
+}
+
+function liquidationValueInTRYForAsset(
+  asset: Asset,
+  exchangeRates: Map<string, number>,
+): number {
+  if (typeof asset.liquidationValueInTRY === 'number') {
+    return asset.liquidationValueInTRY;
+  }
+
+  const currency = asset.currentCurrency || asset.purchaseCurrency || 'TRY';
+
+  if (isSpreadAsset(asset.type)) {
+    const buyPrice =
+      asset.currentBuyPrice != null && asset.currentBuyPrice > 0
+        ? asset.currentBuyPrice
+        : null;
+    if (buyPrice == null) {
+      return 0;
+    }
+
+    const liquidationValue = asset.quantity * buyPrice;
+    if (currency === 'TRY') {
+      return liquidationValue;
+    }
+
+    const rate = exchangeRates.get(`${currency}_TRY`);
+    return rate ? liquidationValue * rate : 0;
+  }
+
+  if (asset.currentValueInTRY > 0) {
+    return asset.currentValueInTRY;
+  }
+
+  const price = asset.currentPrice > 0 ? asset.currentPrice : asset.purchasePrice;
+  const value = asset.quantity * price;
+  if (currency === 'TRY') {
+    return value;
+  }
+
+  const rate = exchangeRates.get(`${currency}_TRY`);
+  return rate ? value * rate : 0;
+}
+
+function enrichAssetMarketQuotes(
+  asset: Asset,
+  exchangeRates: Map<string, number>,
+): Asset {
+  const liquidationValueInTRY = liquidationValueInTRYForAsset(asset, exchangeRates);
+
+  if (isSpreadAsset(asset.type)) {
+    const buyPrice =
+      asset.currentBuyPrice != null && asset.currentBuyPrice > 0
+        ? asset.currentBuyPrice
+        : undefined;
+    return {
+      ...asset,
+      currentBuyPrice: buyPrice,
+      liquidationValueInTRY:
+        buyPrice != null && liquidationValueInTRY > 0
+          ? liquidationValueInTRY
+          : undefined,
+    };
+  }
+
+  return {
+    ...asset,
+    currentBuyPrice: asset.currentBuyPrice ?? asset.currentPrice,
+    liquidationValueInTRY,
+  };
+}
+
+async function backfillDealerBuyQuotes(
+  assets: Asset[],
+  exchangeRates: Map<string, number>,
+): Promise<Asset[]> {
+  const needsQuote = assets.filter(
+    (asset) =>
+      isSpreadAsset(asset.type) &&
+      (!asset.currentBuyPrice || asset.currentBuyPrice <= 0) &&
+      asset.currentPrice > 0,
+  );
+
+  let withQuotes = assets;
+  if (needsQuote.length > 0) {
+    try {
+      const prices = await fetchMultiplePrices(
+        needsQuote.map((asset) => ({ type: asset.type, symbol: asset.symbol })),
+      );
+
+      withQuotes = assets.map((asset) => {
+        if (!isSpreadAsset(asset.type)) {
+          return asset;
+        }
+        if (asset.currentBuyPrice && asset.currentBuyPrice > 0) {
+          return asset;
+        }
+
+        const key = `${asset.type.toUpperCase()}:${asset.symbol.toUpperCase()}`;
+        const quote = prices.get(key);
+        if (!quote || !(quote.buyValue > 0)) {
+          return asset;
+        }
+
+        return {
+          ...asset,
+          currentPrice: quote.value > 0 ? quote.value : asset.currentPrice,
+          currentBuyPrice: quote.buyValue,
+        };
+      });
+    } catch (error) {
+      console.error('Error backfilling dealer buy quotes:', error);
+    }
+  }
+
+  return withQuotes.map((asset) => enrichAssetMarketQuotes(asset, exchangeRates));
+}
+
+function sumAssetLiquidationValueInTRY(
+  assetList: Asset[],
+  exchangeRates: Map<string, number>,
+): number {
+  return assetList.reduce(
+    (sum, asset) => sum + liquidationValueInTRYForAsset(asset, exchangeRates),
+    0,
+  );
+}
+
+function sumUserCostBasisInTRY(
+  assetList: Asset[],
+  exchangeRates: Map<string, number>,
+): number {
+  return assetList.reduce((sum, asset) => {
+    let purchaseValueInTRY = 0;
+    if (asset.purchaseCurrency === 'TRY') {
+      purchaseValueInTRY = asset.quantity * asset.purchasePrice;
+    } else {
+      const rateKey = `${asset.purchaseCurrency}_TRY`;
+      const rate = exchangeRates.get(rateKey);
+      if (rate) {
+        purchaseValueInTRY = asset.quantity * asset.purchasePrice * rate;
+      } else if (
+        asset.gainInTRY !== undefined &&
+        asset.gainInTRY !== 0 &&
+        asset.currentValueInTRY
+      ) {
+        purchaseValueInTRY = asset.currentValueInTRY - asset.gainInTRY;
+      } else if (
+        asset.currentValueInTRY &&
+        asset.gainPercent !== undefined &&
+        asset.gainPercent !== 0
+      ) {
+        purchaseValueInTRY =
+          asset.currentValueInTRY / (1 + asset.gainPercent / 100);
+      } else {
+        purchaseValueInTRY = asset.quantity * asset.purchasePrice;
+      }
+    }
+    return sum + purchaseValueInTRY;
+  }, 0);
+}
+
 export default function PortfolioPage() {
   const { t, language } = useI18n();
   const { theme } = useTheme();
@@ -196,6 +362,7 @@ export default function PortfolioPage() {
   const silverDataLoadedRef = useRef(false);
   const notifyAfterPriceUpdateRef = useRef(false);
   const portfolioLoadGenRef = useRef(0);
+  const spreadBuyBackfillRef = useRef<string>('');
 
   // Fetch exchange rates on mount and when currency changes
   useEffect(() => {
@@ -528,14 +695,19 @@ export default function PortfolioPage() {
       const gen = ++portfolioLoadGenRef.current;
       const fixedAssets = await fixCryptoAssets(list);
       const assetsWithGains = await calculateAssetGains(fixedAssets);
+      const quotedAssets = await backfillDealerBuyQuotes(
+        assetsWithGains,
+        exchangeRates,
+      );
       if (gen !== portfolioLoadGenRef.current) {
         return;
       }
-      setAssets(assetsWithGains);
-      calculateTotals(assetsWithGains, false);
-      calculateTotalPurchaseValueAtCurrentBuyPrice(assetsWithGains);
+      setAssets(quotedAssets);
+      calculateTotals(quotedAssets, false);
+      calculateTotalPurchaseValueAtCurrentBuyPrice(quotedAssets);
+      saveAssetsToStorage(quotedAssets);
       setLoading(false);
-      console.log(`✅ Loaded ${assetsWithGains.length} assets from ${source}`);
+      console.log(`✅ Loaded ${quotedAssets.length} assets from ${source}`);
     };
 
     // Local-first: if portfolio_assets key exists (even as []), trust it
@@ -609,9 +781,15 @@ export default function PortfolioPage() {
           purchaseCurrency: String(a.purchaseCurrency || 'TRY'),
           purchaseDate: String(a.purchaseDate || ''),
           currentPrice: Number(a.currentPrice) || 0,
+          currentBuyPrice:
+            a.currentBuyPrice != null ? Number(a.currentBuyPrice) : undefined,
           currentCurrency: String(a.currentCurrency || a.purchaseCurrency || 'TRY'),
           currentValue: Number(a.currentValue) || 0,
           currentValueInTRY: Number(a.currentValueInTRY) || 0,
+          liquidationValueInTRY:
+            a.liquidationValueInTRY != null
+              ? Number(a.liquidationValueInTRY)
+              : undefined,
           gain: Number(a.gain) || 0,
           gainPercent: Number(a.gainPercent) || 0,
           gainInTRY: Number(a.gainInTRY) || 0,
@@ -683,6 +861,48 @@ export default function PortfolioPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [exchangeRates.size, fixCryptoAssets]);
 
+  // Backfill dealer buy (alış) quotes for spread assets saved before buy fields existed
+  useEffect(() => {
+    if (assets.length === 0) {
+      return;
+    }
+
+    const missingBuyQuotes = assets.filter(
+      (asset) =>
+        isSpreadAsset(asset.type) &&
+        (!asset.currentBuyPrice || asset.currentBuyPrice <= 0) &&
+        asset.currentPrice > 0,
+    );
+    if (missingBuyQuotes.length === 0) {
+      return;
+    }
+
+    const signature = missingBuyQuotes
+      .map((asset) => asset.id)
+      .sort()
+      .join(',');
+    if (spreadBuyBackfillRef.current === signature) {
+      return;
+    }
+    spreadBuyBackfillRef.current = signature;
+
+    let cancelled = false;
+    void backfillDealerBuyQuotes(assets, exchangeRates).then((quotedAssets) => {
+      if (cancelled) {
+        return;
+      }
+      setAssets(quotedAssets);
+      calculateTotals(quotedAssets, false);
+      calculateTotalPurchaseValueAtCurrentBuyPrice(quotedAssets);
+      saveAssetsToStorage(quotedAssets);
+    });
+
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [assets, exchangeRates.size]);
+
   // Convert from TRY to selected currency
   const convertFromTRY = useCallback((amountInTRY: number, toCurrency: string): number => {
     if (toCurrency === 'TRY') {
@@ -753,22 +973,28 @@ export default function PortfolioPage() {
           if (silverData && silverData.satisNumeric > 0) {
             for (const asset of silverAssets) {
               try {
-                const currentValue = asset.quantity * silverData.satisNumeric;
+                const sellPrice = silverData.satisNumeric;
+                const buyPrice =
+                  silverData.alisNumeric > 0 ? silverData.alisNumeric : sellPrice;
+                const currentValue = asset.quantity * sellPrice;
                 const purchaseValue = asset.quantity * asset.purchasePrice;
                 const gain = currentValue - purchaseValue;
                 const gainPercent = asset.purchasePrice > 0 
-                  ? ((silverData.satisNumeric - asset.purchasePrice) / asset.purchasePrice) * 100 
+                  ? ((sellPrice - asset.purchasePrice) / asset.purchasePrice) * 100 
                   : 0;
                 
                 const currentValueInTRY = currentValue;
+                const liquidationValueInTRY = asset.quantity * buyPrice;
                 const gainInTRY = gain;
                 
                 const updatedAsset = {
                   ...asset,
-                  currentPrice: silverData.satisNumeric,
+                  currentPrice: sellPrice,
+                  currentBuyPrice: buyPrice,
                   currentCurrency: 'TRY',
                   currentValue,
                   currentValueInTRY,
+                  liquidationValueInTRY,
                   gain,
                   gainPercent,
                   gainInTRY,
@@ -779,9 +1005,11 @@ export default function PortfolioPage() {
                     id: asset.id,
                     data: {
                       currentPrice: updatedAsset.currentPrice,
+                      currentBuyPrice: updatedAsset.currentBuyPrice,
                       currentCurrency: updatedAsset.currentCurrency,
                       currentValue: updatedAsset.currentValue,
                       currentValueInTRY: updatedAsset.currentValueInTRY,
+                      liquidationValueInTRY: updatedAsset.liquidationValueInTRY,
                       gain: updatedAsset.gain,
                       gainPercent: updatedAsset.gainPercent,
                       gainInTRY: updatedAsset.gainInTRY,
@@ -868,15 +1096,18 @@ export default function PortfolioPage() {
             // Funds are always in TRY
             const currentValueInTRY = currentValue;
             const gainInTRY = gain;
+            const liquidationValueInTRY = currentValueInTRY;
             
             try {
               await updateAssetMutation.mutateAsync({
                 id: assetId,
                 data: {
                   currentPrice: priceData.son_fiyat,
+                  currentBuyPrice: priceData.son_fiyat,
                   currentCurrency: 'TRY',
                   currentValue,
                   currentValueInTRY,
+                  liquidationValueInTRY,
                   gain,
                   gainPercent,
                   gainInTRY,
@@ -916,9 +1147,11 @@ export default function PortfolioPage() {
                 return {
                   ...a,
                   currentPrice: priceData.son_fiyat,
+                  currentBuyPrice: priceData.son_fiyat,
                   currentCurrency: 'TRY',
                   currentValue,
                   currentValueInTRY,
+                  liquidationValueInTRY: currentValueInTRY,
                   gain,
                   gainPercent,
                   gainInTRY,
@@ -1046,9 +1279,11 @@ export default function PortfolioPage() {
                   purchasePrice: cryptoUpdate.purchasePrice,
                   purchaseCurrency: 'USD', // ALWAYS USD for crypto
                   currentPrice: cryptoUpdate.currentPrice,
+                  currentBuyPrice: cryptoUpdate.currentPrice,
                   currentCurrency: 'USD', // ALWAYS USD for crypto
                   currentValue: cryptoUpdate.currentValue,
                   currentValueInTRY: cryptoUpdate.currentValueInTRY,
+                  liquidationValueInTRY: cryptoUpdate.currentValueInTRY,
                   gain: cryptoUpdate.gain,
                   gainPercent: cryptoUpdate.gainPercent,
                   gainInTRY: cryptoUpdate.gainInTRY,
@@ -1079,9 +1314,11 @@ export default function PortfolioPage() {
                   purchasePrice: cryptoUpdate.purchasePrice,
                   purchaseCurrency: 'USD', // ALWAYS USD for crypto
                   currentPrice: cryptoUpdate.currentPrice,
+                  currentBuyPrice: cryptoUpdate.currentPrice,
                   currentCurrency: 'USD', // ALWAYS USD for crypto
                   currentValue: cryptoUpdate.currentValue,
                   currentValueInTRY: cryptoUpdate.currentValueInTRY,
+                  liquidationValueInTRY: cryptoUpdate.currentValueInTRY,
                   gain: cryptoUpdate.gain,
                   gainPercent: cryptoUpdate.gainPercent,
                   gainInTRY: cryptoUpdate.gainInTRY,
@@ -1154,27 +1391,34 @@ export default function PortfolioPage() {
             // Determine currency for current price
             const currentCurrency = priceData.currency || asset.currentCurrency || asset.purchaseCurrency;
             
-            // Calculate current value in asset's currency
-            const currentValue = asset.quantity * priceData.value;
+            const sellPrice = priceData.value;
+            const buyPrice = priceData.buyValue ?? sellPrice;
+            const currentValue = asset.quantity * sellPrice;
             
             // Calculate gain in asset's currency (same as purchase currency)
             const purchaseValue = asset.quantity * asset.purchasePrice;
             const gain = currentValue - purchaseValue;
             const gainPercent = asset.purchasePrice > 0 
-              ? ((priceData.value - asset.purchasePrice) / asset.purchasePrice) * 100 
+              ? ((sellPrice - asset.purchasePrice) / asset.purchasePrice) * 100 
               : 0;
 
             // Convert to TRY for display
             const currentValueInTRY = await convertToTRY(currentValue, currentCurrency);
             const purchaseValueInTRY = await convertToTRY(purchaseValue, asset.purchaseCurrency);
             const gainInTRY = currentValueInTRY - purchaseValueInTRY;
+            const liquidationValueInTRY = await convertToTRY(
+              asset.quantity * buyPrice,
+              currentCurrency,
+            );
 
             return {
               ...asset,
-              currentPrice: priceData.value,
+              currentPrice: sellPrice,
+              currentBuyPrice: buyPrice,
               currentCurrency,
               currentValue,
               currentValueInTRY,
+              liquidationValueInTRY,
               gain,
               gainPercent,
               gainInTRY,
@@ -1209,9 +1453,11 @@ export default function PortfolioPage() {
               id: updatedAsset.id,
               data: {
                 currentPrice: updatedAsset.currentPrice,
+                currentBuyPrice: updatedAsset.currentBuyPrice,
                 currentCurrency: updatedAsset.currentCurrency,
                 currentValue: updatedAsset.currentValue,
                 currentValueInTRY: updatedAsset.currentValueInTRY,
+                liquidationValueInTRY: updatedAsset.liquidationValueInTRY,
                 gain: updatedAsset.gain,
                 gainPercent: updatedAsset.gainPercent,
                 gainInTRY: updatedAsset.gainInTRY,
@@ -1265,6 +1511,7 @@ export default function PortfolioPage() {
           
           // Calculate totals and save to localStorage
           calculateTotals(mergedAssets, false);
+          calculateTotalPurchaseValueAtCurrentBuyPrice(mergedAssets);
           saveAssetsToStorage(mergedAssets);
           
           return mergedAssets;
@@ -1371,37 +1618,8 @@ export default function PortfolioPage() {
       return sum + valueInTRY;
     }, 0);
     
-    // Calculate total purchase value in TRY
-    const totalPurchase = assetList.reduce((sum, asset) => {
-      let purchaseValueInTRY = 0;
-      if (asset.purchaseCurrency === 'TRY') {
-        purchaseValueInTRY = asset.quantity * asset.purchasePrice;
-      } else {
-        // For non-TRY currencies, calculate purchase value in TRY
-        // First try: use exchange rate (most reliable)
-        const rateKey = `${asset.purchaseCurrency}_TRY`;
-        const rate = exchangeRates.get(rateKey);
-        if (rate) {
-          purchaseValueInTRY = asset.quantity * asset.purchasePrice * rate;
-        } else {
-          // Second try: use gainInTRY if available and gain is not 0 (purchaseValue = currentValue - gain)
-          // Only use this if gainInTRY is not 0, because if gainInTRY is 0, it might mean currentPrice wasn't set
-          if (asset.gainInTRY !== undefined && asset.gainInTRY !== 0 && asset.currentValueInTRY) {
-            purchaseValueInTRY = asset.currentValueInTRY - asset.gainInTRY;
-          } else {
-            // Fallback: approximate using currentValueInTRY if available
-            if (asset.currentValueInTRY && asset.gainPercent !== undefined && asset.gainPercent !== 0) {
-              // purchaseValue = currentValue / (1 + gainPercent/100)
-              purchaseValueInTRY = asset.currentValueInTRY / (1 + asset.gainPercent / 100);
-            } else {
-              // Last resort: use quantity * purchasePrice (assume TRY)
-              purchaseValueInTRY = asset.quantity * asset.purchasePrice;
-            }
-          }
-        }
-      }
-      return sum + purchaseValueInTRY;
-    }, 0);
+    // User cost basis (original purchase prices) for P&L
+    const totalPurchase = sumUserCostBasisInTRY(assetList, exchangeRates);
     
     const gain = total - totalPurchase;
     const gainPercent = totalPurchase > 0 ? (gain / totalPurchase) * 100 : 0;
@@ -1435,64 +1653,15 @@ export default function PortfolioPage() {
     }
   }, [selectedCurrency, exchangeRates]);
 
-  // Local-only: uses last saved prices — no live API calls (those happen only via Güncel Fiyat)
-  const calculateTotalPurchaseValueAtCurrentBuyPrice = useCallback((assetList: Asset[]) => {
-    let total = 0;
-
-    for (const asset of assetList) {
-      try {
-        const type = asset.type.toLowerCase();
-
-        if (type === 'cash') {
-          if (asset.symbol === 'TRY' || asset.purchaseCurrency === 'TRY') {
-            total += asset.quantity;
-          } else {
-            total += asset.currentValueInTRY || 0;
-          }
-          continue;
-        }
-
-        if (type === 'currency' || type === 'gold' || type === 'silver') {
-          // Prefer stored current value (last manual refresh); no live Alış fetch on load
-          if (asset.currentValueInTRY && asset.currentValueInTRY > 0) {
-            total += asset.currentValueInTRY;
-          } else if (asset.currentCurrency === 'TRY' || !asset.currentCurrency) {
-            total += asset.quantity * (asset.currentPrice || asset.purchasePrice || 0);
-          } else {
-            const rate = exchangeRates.get(`${asset.currentCurrency}_TRY`);
-            total += rate
-              ? asset.quantity * (asset.currentPrice || asset.purchasePrice || 0) * rate
-              : asset.currentValueInTRY || 0;
-          }
-          continue;
-        }
-
-        if (type === 'stock' || type === 'fund' || type === 'crypto') {
-          if (asset.purchaseCurrency === 'TRY') {
-            total += asset.quantity * asset.purchasePrice;
-          } else {
-            const rateKey = `${asset.purchaseCurrency}_TRY`;
-            const rate = exchangeRates.get(rateKey);
-            if (rate) {
-              total += asset.quantity * asset.purchasePrice * rate;
-            } else if (asset.currentValueInTRY && asset.gainInTRY !== undefined) {
-              total += asset.currentValueInTRY - asset.gainInTRY;
-            } else {
-              total += asset.quantity * asset.purchasePrice;
-            }
-          }
-          continue;
-        }
-
-        total += asset.currentValueInTRY || 0;
-      } catch (error) {
-        console.error(`Error calculating buy price for ${asset.type}:${asset.symbol}:`, error);
-        total += asset.currentValueInTRY || 0;
-      }
-    }
-
-    setTotalPurchaseValueAtCurrentBuyPrice(total);
-  }, [exchangeRates]);
+  // Sum of current dealer buy (alış / bozdurma) quotes — below satış-based portfolio value
+  const calculateTotalPurchaseValueAtCurrentBuyPrice = useCallback(
+    (assetList: Asset[]) => {
+      setTotalPurchaseValueAtCurrentBuyPrice(
+        sumAssetLiquidationValueInTRY(assetList, exchangeRates),
+      );
+    },
+    [exchangeRates],
+  );
 
   // Calculate total purchase value at current buy prices when assets change
   useEffect(() => {
@@ -1819,11 +1988,12 @@ export default function PortfolioPage() {
     try {
       const merged = mergePortfolioAssetsKeepExisting(assets, pendingCloudAssets);
       const withGains = await calculateAssetGains(await fixCryptoAssets(merged));
-      setAssets(withGains);
-      calculateTotals(withGains, false);
-      calculateTotalPurchaseValueAtCurrentBuyPrice(withGains);
-      saveAssetsToStorage(withGains);
-      queryClient.setQueryData(['assets'], { assets: withGains });
+      const quotedAssets = await backfillDealerBuyQuotes(withGains, exchangeRates);
+      setAssets(quotedAssets);
+      calculateTotals(quotedAssets, false);
+      calculateTotalPurchaseValueAtCurrentBuyPrice(quotedAssets);
+      saveAssetsToStorage(quotedAssets);
+      queryClient.setQueryData(['assets'], { assets: quotedAssets });
       setShowCloudPullModal(false);
       setPendingCloudAssets(null);
       setPendingCloudNewCount(0);
@@ -1870,16 +2040,17 @@ export default function PortfolioPage() {
     }
 
     const withGains = await calculateAssetGains(await fixCryptoAssets(nextAssets));
-    setAssets(withGains);
-    calculateTotals(withGains, false);
-    calculateTotalPurchaseValueAtCurrentBuyPrice(withGains);
-    saveAssetsToStorage(withGains);
-    queryClient.setQueryData(['assets'], { assets: withGains });
+    const quotedAssets = await backfillDealerBuyQuotes(withGains, exchangeRates);
+    setAssets(quotedAssets);
+    calculateTotals(quotedAssets, false);
+    calculateTotalPurchaseValueAtCurrentBuyPrice(quotedAssets);
+    saveAssetsToStorage(quotedAssets);
+    queryClient.setQueryData(['assets'], { assets: quotedAssets });
 
     setShowImportModal(false);
     setPendingImportAssets(null);
     toast.show(
-      t('portfolio.importSuccess').replace('{count}', String(withGains.length)),
+      t('portfolio.importSuccess').replace('{count}', String(quotedAssets.length)),
       'success'
     );
   };

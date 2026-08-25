@@ -1,11 +1,11 @@
-import {API_BASE_URL} from '@/config';
+import {fetchFromApi} from '@/services/api-url';
 import type {Crypto, CryptoPrice} from '@/types';
 
 export type {Crypto, CryptoPrice};
 
 export async function getCryptoList(): Promise<Crypto[]> {
   try {
-    const response = await fetch(`${API_BASE_URL}/api/crypto`);
+    const response = await fetchFromApi('/api/crypto');
     if (!response.ok) return [];
     const data = await response.json();
     if (Array.isArray(data)) return data;
@@ -22,8 +22,8 @@ export async function getCryptoPrice(
   symbol: string,
 ): Promise<CryptoPrice | null> {
   try {
-    const response = await fetch(
-      `${API_BASE_URL}/api/crypto-price/${encodeURIComponent(symbol)}?t=${Date.now()}`,
+    const response = await fetchFromApi(
+      `/api/crypto-price/${encodeURIComponent(symbol)}?t=${Date.now()}`,
     );
     if (!response.ok) return null;
     const data = await response.json();

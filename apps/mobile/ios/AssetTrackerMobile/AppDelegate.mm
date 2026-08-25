@@ -2,6 +2,14 @@
 
 #import <React/RCTBundleURLProvider.h>
 
+static UIColor *SplashBackgroundColor(void)
+{
+  return [UIColor colorWithRed:6.0 / 255.0
+                         green:16.0 / 255.0
+                          blue:24.0 / 255.0
+                         alpha:1.0];
+}
+
 @implementation AppDelegate
 
 - (BOOL)application:(UIApplication *)application didFinishLaunchingWithOptions:(NSDictionary *)launchOptions
@@ -12,6 +20,12 @@
   self.initialProps = @{};
 
   return [super application:application didFinishLaunchingWithOptions:launchOptions];
+}
+
+- (void)customizeRootView:(RCTRootView *)rootView
+{
+  [super customizeRootView:rootView];
+  rootView.backgroundColor = SplashBackgroundColor();
 }
 
 - (NSURL *)sourceURLForBridge:(RCTBridge *)bridge

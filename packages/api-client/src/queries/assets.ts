@@ -14,6 +14,10 @@ export interface Asset {
   currentCurrency: string;
   currentValue: number;
   currentValueInTRY: number;
+  /** Dealer buy (alış / bozdurma) unit price from last market refresh. */
+  currentBuyPrice?: number;
+  /** Portfolio value at current buy quotes (TRY). */
+  liquidationValueInTRY?: number;
   gain: number;
   gainPercent: number;
   gainInTRY: number;
@@ -41,6 +45,8 @@ export interface UpdateAssetDto {
   currentCurrency?: string;
   currentValue?: number;
   currentValueInTRY?: number;
+  currentBuyPrice?: number;
+  liquidationValueInTRY?: number;
   gain?: number;
   gainPercent?: number;
   gainInTRY?: number;

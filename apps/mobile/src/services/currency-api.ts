@@ -1,11 +1,11 @@
-import {API_BASE_URL} from '@/config';
+import {fetchFromApi} from '@/services/api-url';
 import type {CurrencyType} from '@/types';
 
 export type {CurrencyType};
 
 export async function getCurrencyTypes(): Promise<CurrencyType[]> {
   try {
-    const response = await fetch(`${API_BASE_URL}/api/v1/currency/types`);
+    const response = await fetchFromApi('/api/v1/currency/types');
     if (!response.ok) return [];
     const data = await response.json();
     return data.currencyTypes || [];
@@ -20,8 +20,8 @@ export async function getCurrencyDetails(
 ): Promise<CurrencyType | null> {
   if (!kod) return null;
   try {
-    const response = await fetch(
-      `${API_BASE_URL}/api/v1/currency/details?kod=${encodeURIComponent(kod)}`,
+    const response = await fetchFromApi(
+      `/api/v1/currency/details?kod=${encodeURIComponent(kod)}`,
     );
     if (!response.ok) return null;
     return (await response.json()) as CurrencyType;

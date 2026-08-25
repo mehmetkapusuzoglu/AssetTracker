@@ -7,6 +7,7 @@ import {
   Text,
   View,
 } from 'react-native';
+import {SafeAreaView} from 'react-native-safe-area-context';
 import {PieChart} from 'react-native-gifted-charts';
 import {Banner, Card, Screen} from '@/components/ui';
 import {usePortfolio} from '@/store/PortfolioProvider';
@@ -110,7 +111,8 @@ export function DashboardScreen() {
 
   return (
     <Screen>
-      <ScrollView contentContainerStyle={styles.content}>
+      <SafeAreaView style={{flex: 1}} edges={['top']}>
+        <ScrollView contentContainerStyle={styles.content}>
         {!user ? <Banner text={t('auth.guestBanner')} tone="info" /> : null}
         {isPending ? (
           <Banner text={t('auth.pendingBanner')} tone="warning" />
@@ -553,7 +555,7 @@ export function DashboardScreen() {
                             color: colors.textTertiary,
                             fontWeight: '800',
                           }}>
-                          VS
+                          {t('dashboard.duelMid')}
                         </Text>
                         <View style={[styles.duelSide, {alignItems: 'flex-end'}]}>
                           <Text
@@ -796,6 +798,7 @@ export function DashboardScreen() {
           </>
         )}
       </ScrollView>
+      </SafeAreaView>
     </Screen>
   );
 }

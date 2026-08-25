@@ -44,6 +44,7 @@ import {STORAGE_KEYS} from '@/config';
 import type {Asset, CreateAssetInput} from '@/types';
 import {getTypeMeta} from '@/types';
 import {getValueChangeColor} from '@/theme';
+import {CONTENT_MAX_WIDTH, isTabletDevice, modalPresentationStyle} from '@/utils/layout';
 import {formatPercent} from '@/utils/pnl';
 import {
   filterAndSortAssets,
@@ -142,6 +143,7 @@ export function PortfolioScreen() {
   const {showAlert} = useAlert();
   const {show: showToast} = useToast();
   const {user, isPending, loading: authLoading} = useAuth();
+  const isTablet = isTabletDevice();
   const navigation =
     useNavigation<NativeStackNavigationProp<RootStackParamList>>();
   const [formOpen, setFormOpen] = useState(false);
@@ -679,7 +681,7 @@ export function PortfolioScreen() {
         transparent
         animationType="fade"
         onRequestClose={() => setMoreOpen(false)}>
-        <View style={styles.sheetRoot}>
+        <View style={[styles.sheetRoot, isTablet && styles.sheetRootTablet]}>
           <Pressable
             style={styles.sheetBackdrop}
             onPress={() => setMoreOpen(false)}
@@ -689,6 +691,7 @@ export function PortfolioScreen() {
           <View
             style={[
               styles.sheet,
+              isTablet && styles.sheetTablet,
               {
                 backgroundColor: colors.card,
                 borderColor: colors.cardBorder,
@@ -752,9 +755,16 @@ export function PortfolioScreen() {
         </View>
       </Modal>
 
-      <Modal visible={importOpen} animationType="slide">
+      <Modal
+        visible={importOpen}
+        animationType="slide"
+        presentationStyle={modalPresentationStyle()}>
         <View style={[styles.modal, {backgroundColor: colors.background}]}>
-          <ScrollView contentContainerStyle={{padding: 20}}>
+          <ScrollView
+            contentContainerStyle={[
+              styles.modalContent,
+              isTablet && styles.modalContentTablet,
+            ]}>
             <Title>{t('portfolio.import')}</Title>
             <Input
               value={importText}
@@ -772,9 +782,16 @@ export function PortfolioScreen() {
         </View>
       </Modal>
 
-      <Modal visible={exportOpen} animationType="slide">
+      <Modal
+        visible={exportOpen}
+        animationType="slide"
+        presentationStyle={modalPresentationStyle()}>
         <View style={[styles.modal, {backgroundColor: colors.background}]}>
-          <ScrollView contentContainerStyle={{padding: 20}}>
+          <ScrollView
+            contentContainerStyle={[
+              styles.modalContent,
+              isTablet && styles.modalContentTablet,
+            ]}>
             <Title>{t('portfolio.export')}</Title>
             <Text
               selectable
@@ -834,6 +851,10 @@ const styles = StyleSheet.create({
     flex: 1,
     justifyContent: 'flex-end',
   },
+  sheetRootTablet: {
+    justifyContent: 'center',
+    paddingHorizontal: 24,
+  },
   sheetBackdrop: {
     ...StyleSheet.absoluteFillObject,
     backgroundColor: 'rgba(0,0,0,0.45)',
@@ -845,6 +866,12 @@ const styles = StyleSheet.create({
     paddingTop: 12,
     paddingBottom: 10,
     paddingHorizontal: 8,
+  },
+  sheetTablet: {
+    borderRadius: 16,
+    maxWidth: CONTENT_MAX_WIDTH,
+    width: '100%',
+    alignSelf: 'center',
   },
   sheetTitle: {
     fontSize: 12,
@@ -939,4 +966,10 @@ const styles = StyleSheet.create({
   groupValue: {fontSize: 13, fontWeight: '600', fontVariant: ['tabular-nums']},
   groupGain: {fontSize: 12, fontWeight: '600', fontVariant: ['tabular-nums']},
   modal: {flex: 1},
+  modalContent: {padding: 20},
+  modalContentTablet: {
+    maxWidth: CONTENT_MAX_WIDTH,
+    width: '100%',
+    alignSelf: 'center',
+  },
 });

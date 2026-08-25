@@ -8,6 +8,7 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
+import {SafeAreaView} from 'react-native-safe-area-context';
 import Icon from 'react-native-vector-icons/Feather';
 import {Button, Card, Screen} from '@/components/ui';
 import {ContactModal} from '@/components/ContactModal';
@@ -145,7 +146,8 @@ export function SettingsScreen() {
 
   return (
     <Screen>
-      <ScrollView contentContainerStyle={styles.content}>
+      <SafeAreaView style={{flex: 1}} edges={['top']}>
+        <ScrollView contentContainerStyle={styles.content}>
         {user ? (
           <MembershipProfileCard
             displayName={profile?.displayName || user.email || ''}
@@ -367,6 +369,7 @@ export function SettingsScreen() {
           </View>
         ) : null}
       </ScrollView>
+      </SafeAreaView>
 
       <ContactModal
         visible={contactOpen}

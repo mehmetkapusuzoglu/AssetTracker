@@ -1,4 +1,5 @@
 import React from 'react';
+import {Platform} from 'react-native';
 import {createBottomTabNavigator} from '@react-navigation/bottom-tabs';
 import {createNativeStackNavigator} from '@react-navigation/native-stack';
 import Icon from 'react-native-vector-icons/Feather';
@@ -23,6 +24,10 @@ import type {
 const Tab = createBottomTabNavigator<MainTabParamList>();
 const AuthStack = createNativeStackNavigator<AuthStackParamList>();
 const RootStack = createNativeStackNavigator<RootStackParamList>();
+
+const isIpad = Platform.OS === 'ios' && Platform.isPad;
+const cardPresentation = isIpad ? 'formSheet' : 'card';
+const authPresentation = isIpad ? 'formSheet' : 'modal';
 
 const TAB_ICONS: Record<keyof MainTabParamList, string> = {
   Portfolio: 'pie-chart',
@@ -90,27 +95,27 @@ export function RootNavigator() {
       <RootStack.Screen
         name="Auth"
         component={AuthNavigator}
-        options={{presentation: 'modal'}}
+        options={{presentation: authPresentation}}
       />
       <RootStack.Screen
         name="Plans"
         component={PlansScreen}
-        options={{presentation: 'card', animation: 'slide_from_right'}}
+        options={{presentation: cardPresentation, animation: 'slide_from_right'}}
       />
       <RootStack.Screen
         name="ActivityHistory"
         component={ActivityHistoryScreen}
-        options={{presentation: 'card', animation: 'slide_from_right'}}
+        options={{presentation: cardPresentation, animation: 'slide_from_right'}}
       />
       <RootStack.Screen
         name="AdminUsers"
         component={AdminUsersScreen}
-        options={{presentation: 'card', animation: 'slide_from_right'}}
+        options={{presentation: cardPresentation, animation: 'slide_from_right'}}
       />
       <RootStack.Screen
         name="AdminAppOpens"
         component={AdminAppOpensScreen}
-        options={{presentation: 'card', animation: 'slide_from_right'}}
+        options={{presentation: cardPresentation, animation: 'slide_from_right'}}
       />
     </RootStack.Navigator>
   );

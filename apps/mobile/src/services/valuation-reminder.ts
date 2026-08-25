@@ -9,7 +9,8 @@ import notifee, {
   TimestampTrigger,
   TriggerType,
 } from '@notifee/react-native';
-import {API_BASE_URL, STORAGE_KEYS} from '@/config';
+import {STORAGE_KEYS} from '@/config';
+import {fetchFromApi} from '@/services/api-url';
 import {isSameCalendarDay} from '@/types';
 import {requestOpenPortfolio} from '@/navigation/navigationRef';
 
@@ -32,7 +33,7 @@ async function hasCloudValuedToday(): Promise<boolean> {
   try {
     const token = await AsyncStorage.getItem(STORAGE_KEYS.authToken);
     if (!token) return false;
-    const response = await fetch(`${API_BASE_URL}/api/auth/profile`, {
+    const response = await fetchFromApi('/api/auth/profile', {
       method: 'GET',
       headers: {
         Authorization: `Bearer ${token}`,

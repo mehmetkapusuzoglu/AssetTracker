@@ -1,8 +1,13 @@
-import axios, {AxiosInstance} from 'axios';
+import axios, {AxiosInstance, InternalAxiosRequestConfig} from 'axios';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import {API_BASE_URL, STORAGE_KEYS} from '@/config';
+import {API_FALLBACK_URL, API_PRIMARY_URL, STORAGE_KEYS} from '@/config';
+import {activateApiFallback, getApiBaseUrl} from '@/services/api-url';
 
 type TokenGetter = () => Promise<string | null>;
+
+type RetryableConfig = InternalAxiosRequestConfig & {
+  __apiFallbackRetried?: boolean;
+};
 
 let tokenGetter: TokenGetter | null = null;
 
@@ -15,7 +20,7 @@ class MobileApiClient {
 
   constructor() {
     this.client = axios.create({
-      baseURL: API_BASE_URL,
+      baseURL: getApiBaseUrl(),
       timeout: 15000,
       headers: {'Content-Type': 'application/json'},
     });
@@ -36,7 +41,26 @@ class MobileApiClient {
 
     this.client.interceptors.response.use(
       response => response.data,
-      error => Promise.reject(error),
+      async error => {
+        const config = error.config as RetryableConfig | undefined;
+        const isNetworkError = !error.response;
+        const isServerError = (error.response?.status ?? 0) >= 500;
+
+        if (
+          config &&
+          !config.__apiFallbackRetried &&
+          (isNetworkError || isServerError) &&
+          getApiBaseUrl() === API_PRIMARY_URL
+        ) {
+          activateApiFallback();
+          this.client.defaults.baseURL = API_FALLBACK_URL;
+          config.__apiFallbackRetried = true;
+          config.baseURL = API_FALLBACK_URL;
+          return this.client.request(config);
+        }
+
+        return Promise.reject(error);
+      },
     );
   }
 
