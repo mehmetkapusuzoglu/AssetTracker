@@ -79,6 +79,32 @@ function isSpreadAsset(type: string): boolean {
   return SPREAD_ASSET_TYPES.has(type.toLowerCase());
 }
 
+function normalizeLabel(value: string): string {
+  return value
+    .trim()
+    .toLocaleLowerCase('tr-TR')
+    .replace(/\s+/g, ' ');
+}
+
+function spreadAssetSellValueInTRY(
+  asset: Asset,
+  exchangeRates: Map<string, number>,
+): number {
+  if (asset.currentValueInTRY > 0) {
+    return asset.currentValueInTRY;
+  }
+
+  const currency = asset.currentCurrency || asset.purchaseCurrency || 'TRY';
+  const price = asset.currentPrice > 0 ? asset.currentPrice : asset.purchasePrice;
+  const value = asset.quantity * price;
+  if (currency === 'TRY') {
+    return value;
+  }
+
+  const rate = exchangeRates.get(`${currency}_TRY`);
+  return rate ? value * rate : 0;
+}
+
 function spreadLiquidationFromBuyPrice(
   asset: Asset,
   exchangeRates: Map<string, number>,
@@ -105,37 +131,18 @@ function liquidationValueInTRYForAsset(
   asset: Asset,
   exchangeRates: Map<string, number>,
 ): number {
-  const currency = asset.currentCurrency || asset.purchaseCurrency || 'TRY';
-
   if (isSpreadAsset(asset.type)) {
     const fromBuyPrice = spreadLiquidationFromBuyPrice(asset, exchangeRates);
     if (fromBuyPrice != null && fromBuyPrice > 0) {
       return fromBuyPrice;
     }
 
-    if (
-      typeof asset.liquidationValueInTRY === 'number' &&
-      asset.liquidationValueInTRY > 0
-    ) {
-      return asset.liquidationValueInTRY;
-    }
-
-    return 0;
+    // Never trust stale stored liquidation for spread assets — fallback to sell value
+    return spreadAssetSellValueInTRY(asset, exchangeRates);
   }
 
   // Stocks, funds, crypto, cash — no meaningful bid/ask spread in our quotes
-  if (asset.currentValueInTRY > 0) {
-    return asset.currentValueInTRY;
-  }
-
-  const price = asset.currentPrice > 0 ? asset.currentPrice : asset.purchasePrice;
-  const value = asset.quantity * price;
-  if (currency === 'TRY') {
-    return value;
-  }
-
-  const rate = exchangeRates.get(`${currency}_TRY`);
-  return rate ? value * rate : 0;
+  return spreadAssetSellValueInTRY(asset, exchangeRates);
 }
 
 function enrichAssetMarketQuotes(
@@ -152,10 +159,7 @@ function enrichAssetMarketQuotes(
     return {
       ...asset,
       currentBuyPrice: buyPrice,
-      liquidationValueInTRY:
-        buyPrice != null && liquidationValueInTRY > 0
-          ? liquidationValueInTRY
-          : undefined,
+      liquidationValueInTRY,
     };
   }
 
@@ -163,6 +167,78 @@ function enrichAssetMarketQuotes(
     ...asset,
     currentBuyPrice: asset.currentBuyPrice ?? asset.currentPrice,
     liquidationValueInTRY,
+  };
+}
+
+function findGoldTypeMatch(asset: Asset, goldTypes: GoldType[]): GoldType | undefined {
+  const symbol = asset.symbol.trim().toUpperCase();
+  const name = normalizeLabel(asset.name || '');
+
+  const byKod = goldTypes.find((item) => item.kod.trim().toUpperCase() === symbol);
+  if (byKod) {
+    return byKod;
+  }
+
+  if (name) {
+    const byName = goldTypes.find((item) => {
+      const labels = [item.widgetAciklama, item.mobilAciklama]
+        .map((label) => normalizeLabel(label || ''))
+        .filter(Boolean);
+      return labels.some(
+        (label) => label === name || label.includes(name) || name.includes(label),
+      );
+    });
+    if (byName) {
+      return byName;
+    }
+  }
+
+  return undefined;
+}
+
+function findCurrencyTypeMatch(
+  asset: Asset,
+  currencyTypes: CurrencyType[],
+): CurrencyType | undefined {
+  const symbol = asset.symbol.trim().toUpperCase();
+  const name = normalizeLabel(asset.name || '');
+
+  const byKod = currencyTypes.find((item) => item.kod.trim().toUpperCase() === symbol);
+  if (byKod) {
+    return byKod;
+  }
+
+  if (name) {
+    const byName = currencyTypes.find((item) => {
+      const labels = [item.widgetAciklama, item.mobilAciklama, item.aciklama]
+        .map((label) => normalizeLabel(label || ''))
+        .filter(Boolean);
+      return labels.some(
+        (label) => label === name || label.includes(name) || name.includes(label),
+      );
+    });
+    if (byName) {
+      return byName;
+    }
+  }
+
+  return undefined;
+}
+
+function applyDealerQuoteToAsset(
+  asset: Asset,
+  sellPrice: number,
+  buyPrice: number,
+): Asset {
+  const sell = sellPrice > 0 ? sellPrice : asset.currentPrice;
+  const buy = buyPrice > 0 ? buyPrice : sell;
+  return {
+    ...asset,
+    currentPrice: sell,
+    currentBuyPrice: buy,
+    currentCurrency: asset.currentCurrency || 'TRY',
+    currentValue: asset.quantity * sell,
+    currentValueInTRY: asset.quantity * sell,
   };
 }
 
@@ -178,17 +254,15 @@ async function backfillDealerBuyQuotes(
   );
 
   let withQuotes = assets;
+
   if (needsQuote.length > 0) {
     try {
       const prices = await fetchMultiplePrices(
         needsQuote.map((asset) => ({ type: asset.type, symbol: asset.symbol })),
       );
 
-      withQuotes = assets.map((asset) => {
-        if (!isSpreadAsset(asset.type)) {
-          return asset;
-        }
-        if (asset.currentBuyPrice && asset.currentBuyPrice > 0) {
+      withQuotes = withQuotes.map((asset) => {
+        if (!isSpreadAsset(asset.type) || (asset.currentBuyPrice && asset.currentBuyPrice > 0)) {
           return asset;
         }
 
@@ -198,14 +272,148 @@ async function backfillDealerBuyQuotes(
           return asset;
         }
 
-        return {
-          ...asset,
-          currentPrice: quote.value > 0 ? quote.value : asset.currentPrice,
-          currentBuyPrice: quote.buyValue,
-        };
+        return applyDealerQuoteToAsset(asset, quote.value, quote.buyValue);
       });
     } catch (error) {
-      console.error('Error backfilling dealer buy quotes:', error);
+      console.error('Error backfilling dealer buy quotes (bulk):', error);
+    }
+
+    const stillNeedGold = withQuotes.filter(
+      (asset) =>
+        asset.type.toLowerCase() === 'gold' &&
+        (!asset.currentBuyPrice || asset.currentBuyPrice <= 0),
+    );
+
+    if (stillNeedGold.length > 0) {
+      try {
+        const goldTypes = await getGoldTypes();
+        withQuotes = withQuotes.map((asset) => {
+          if (asset.type.toLowerCase() !== 'gold' || (asset.currentBuyPrice && asset.currentBuyPrice > 0)) {
+            return asset;
+          }
+
+          const match = findGoldTypeMatch(asset, goldTypes);
+          if (!match || !(match.alisNumeric > 0)) {
+            return asset;
+          }
+
+          return applyDealerQuoteToAsset(
+            asset,
+            match.satisNumeric > 0 ? match.satisNumeric : asset.currentPrice,
+            match.alisNumeric,
+          );
+        });
+
+        const stillNeedGoldDetails = withQuotes.filter(
+          (asset) =>
+            asset.type.toLowerCase() === 'gold' &&
+            (!asset.currentBuyPrice || asset.currentBuyPrice <= 0) &&
+            asset.symbol.trim(),
+        );
+        const uniqueGoldSymbols = Array.from(
+          new Set(stillNeedGoldDetails.map((asset) => asset.symbol.trim().toUpperCase())),
+        );
+
+        const goldDetailsBySymbol = new Map<string, GoldType>();
+        await Promise.all(
+          uniqueGoldSymbols.map(async (symbol) => {
+            const details = await getGoldDetails(symbol);
+            if (details) {
+              goldDetailsBySymbol.set(symbol, details);
+            }
+          }),
+        );
+
+        if (goldDetailsBySymbol.size > 0) {
+          withQuotes = withQuotes.map((asset) => {
+            if (asset.type.toLowerCase() !== 'gold' || (asset.currentBuyPrice && asset.currentBuyPrice > 0)) {
+              return asset;
+            }
+
+            const details = goldDetailsBySymbol.get(asset.symbol.trim().toUpperCase());
+            if (!details || !(details.alisNumeric > 0)) {
+              return asset;
+            }
+
+            return applyDealerQuoteToAsset(
+              asset,
+              details.satisNumeric > 0 ? details.satisNumeric : asset.currentPrice,
+              details.alisNumeric,
+            );
+          });
+        }
+      } catch (error) {
+        console.error('Error backfilling gold buy quotes:', error);
+      }
+    }
+
+    const stillNeedCurrency = withQuotes.filter(
+      (asset) =>
+        asset.type.toLowerCase() === 'currency' &&
+        (!asset.currentBuyPrice || asset.currentBuyPrice <= 0),
+    );
+
+    if (stillNeedCurrency.length > 0) {
+      try {
+        const currencyTypes = await getCurrencyTypes();
+        withQuotes = withQuotes.map((asset) => {
+          if (asset.type.toLowerCase() !== 'currency' || (asset.currentBuyPrice && asset.currentBuyPrice > 0)) {
+            return asset;
+          }
+
+          const match = findCurrencyTypeMatch(asset, currencyTypes);
+          if (!match || !(match.alisNumeric > 0)) {
+            return asset;
+          }
+
+          return applyDealerQuoteToAsset(
+            asset,
+            match.satisNumeric > 0 ? match.satisNumeric : asset.currentPrice,
+            match.alisNumeric,
+          );
+        });
+
+        const stillNeedCurrencyDetails = withQuotes.filter(
+          (asset) =>
+            asset.type.toLowerCase() === 'currency' &&
+            (!asset.currentBuyPrice || asset.currentBuyPrice <= 0) &&
+            asset.symbol.trim(),
+        );
+        const uniqueCurrencySymbols = Array.from(
+          new Set(stillNeedCurrencyDetails.map((asset) => asset.symbol.trim().toUpperCase())),
+        );
+
+        const currencyDetailsBySymbol = new Map<string, CurrencyType>();
+        await Promise.all(
+          uniqueCurrencySymbols.map(async (symbol) => {
+            const details = await getCurrencyDetails(symbol);
+            if (details) {
+              currencyDetailsBySymbol.set(symbol, details);
+            }
+          }),
+        );
+
+        if (currencyDetailsBySymbol.size > 0) {
+          withQuotes = withQuotes.map((asset) => {
+            if (asset.type.toLowerCase() !== 'currency' || (asset.currentBuyPrice && asset.currentBuyPrice > 0)) {
+              return asset;
+            }
+
+            const details = currencyDetailsBySymbol.get(asset.symbol.trim().toUpperCase());
+            if (!details || !(details.alisNumeric > 0)) {
+              return asset;
+            }
+
+            return applyDealerQuoteToAsset(
+              asset,
+              details.satisNumeric > 0 ? details.satisNumeric : asset.currentPrice,
+              details.alisNumeric,
+            );
+          });
+        }
+      } catch (error) {
+        console.error('Error backfilling currency buy quotes:', error);
+      }
     }
   }
 
@@ -379,7 +587,6 @@ export default function PortfolioPage() {
   const silverDataLoadedRef = useRef(false);
   const notifyAfterPriceUpdateRef = useRef(false);
   const portfolioLoadGenRef = useRef(0);
-  const spreadBuyBackfillRef = useRef<string>('');
 
   // Fetch exchange rates on mount and when currency changes
   useEffect(() => {
@@ -891,17 +1098,14 @@ export default function PortfolioPage() {
         asset.currentPrice > 0,
     );
     if (missingBuyQuotes.length === 0) {
-      return;
+      // Still re-enrich so stale liquidation fields are cleared
+      const enriched = assets.map((asset) => enrichAssetMarketQuotes(asset, exchangeRates));
+      const buyTotal = sumAssetLiquidationValueInTRY(enriched, exchangeRates);
+      const portfolioTotal = enriched.reduce((sum, a) => sum + (a.currentValueInTRY || 0), 0);
+      if (Math.abs(buyTotal - portfolioTotal) < portfolioTotal * 0.15 || portfolioTotal === 0) {
+        return;
+      }
     }
-
-    const signature = missingBuyQuotes
-      .map((asset) => asset.id)
-      .sort()
-      .join(',');
-    if (spreadBuyBackfillRef.current === signature) {
-      return;
-    }
-    spreadBuyBackfillRef.current = signature;
 
     let cancelled = false;
     void backfillDealerBuyQuotes(assets, exchangeRates).then((quotedAssets) => {
@@ -1494,50 +1698,50 @@ export default function PortfolioPage() {
         
         await Promise.all(regularUpdatePromises);
         
-        // Update existing assets array, replacing only the ones that were updated
-        // IMPORTANT: Use assetList parameter to ensure we have the latest state (including newly added assets)
-        setAssets(prevAssets => {
-          // Start with assetList (which includes newly added assets) instead of prevAssets
-          // This ensures newly added assets are preserved
+        // Merge, backfill alış quotes (gold types API), then persist
+        setAssets((prevAssets) => {
           const baseAssets = assetList.length >= prevAssets.length ? assetList : prevAssets;
-          
-          const mergedAssets = baseAssets.map(asset => {
-            // For fund, silver, and crypto, ALWAYS keep the already-updated version from prevAssets
-            // (they were updated in the fund/silver/crypto section above)
-            if (asset.type.toLowerCase() === 'fund' || asset.type.toLowerCase() === 'silver' || asset.type.toLowerCase() === 'crypto') {
-              // Check if this asset was updated in prevAssets
-              const prevAsset = prevAssets.find(a => a.id === asset.id);
-              if (prevAsset && (prevAsset.currentPrice !== asset.currentPrice || prevAsset.currentValue !== asset.currentValue)) {
-                console.log(`🔒 Preserving updated ${asset.type} ${asset.symbol} with price:`, prevAsset.currentPrice);
+
+          const mergedAssets = baseAssets.map((asset) => {
+            if (
+              asset.type.toLowerCase() === 'fund' ||
+              asset.type.toLowerCase() === 'silver' ||
+              asset.type.toLowerCase() === 'crypto'
+            ) {
+              const prevAsset = prevAssets.find((a) => a.id === asset.id);
+              if (
+                prevAsset &&
+                (prevAsset.currentPrice !== asset.currentPrice ||
+                  prevAsset.currentValue !== asset.currentValue)
+              ) {
                 return enrichAssetMarketQuotes(prevAsset, exchangeRates);
               }
               return enrichAssetMarketQuotes(asset, exchangeRates);
             }
-            
-            // For other assets, use the updated version if available
+
             const updatedAsset = updatedAssetsMap.get(asset.id);
             return enrichAssetMarketQuotes(updatedAsset || asset, exchangeRates);
           });
-          
-          // Add any new assets that weren't in the base list (for new asset additions)
-          nonFundSilverCryptoUpdates.forEach(updatedAsset => {
-            if (!mergedAssets.find(a => a.id === updatedAsset.id)) {
-              mergedAssets.push(updatedAsset);
+
+          nonFundSilverCryptoUpdates.forEach((updatedAsset) => {
+            if (!mergedAssets.find((a) => a.id === updatedAsset.id)) {
+              mergedAssets.push(enrichAssetMarketQuotes(updatedAsset, exchangeRates));
             }
           });
-          
-          // Also preserve any assets from prevAssets that might not be in baseAssets (safety check)
-          prevAssets.forEach(prevAsset => {
-            if (!mergedAssets.find(a => a.id === prevAsset.id)) {
-              mergedAssets.push(prevAsset);
+
+          prevAssets.forEach((prevAsset) => {
+            if (!mergedAssets.find((a) => a.id === prevAsset.id)) {
+              mergedAssets.push(enrichAssetMarketQuotes(prevAsset, exchangeRates));
             }
           });
-          
-          // Calculate totals and save to localStorage
-          calculateTotals(mergedAssets, false);
-          calculateTotalPurchaseValueAtCurrentBuyPrice(mergedAssets);
-          saveAssetsToStorage(mergedAssets);
-          
+
+          void backfillDealerBuyQuotes(mergedAssets, exchangeRates).then((quotedAssets) => {
+            setAssets(quotedAssets);
+            calculateTotals(quotedAssets, false);
+            calculateTotalPurchaseValueAtCurrentBuyPrice(quotedAssets);
+            saveAssetsToStorage(quotedAssets);
+          });
+
           return mergedAssets;
         });
         
@@ -1561,13 +1765,16 @@ export default function PortfolioPage() {
 
         // Reconcile buy/sell quote fields after all per-type updates (fund/silver/crypto/bulk)
         setAssets((prevAssets) => {
-          const reconciled = prevAssets.map((asset) =>
+          const enriched = prevAssets.map((asset) =>
             enrichAssetMarketQuotes(asset, exchangeRates),
           );
-          calculateTotals(reconciled, false);
-          calculateTotalPurchaseValueAtCurrentBuyPrice(reconciled);
-          saveAssetsToStorage(reconciled);
-          return reconciled;
+          void backfillDealerBuyQuotes(enriched, exchangeRates).then((quotedAssets) => {
+            setAssets(quotedAssets);
+            calculateTotals(quotedAssets, false);
+            calculateTotalPurchaseValueAtCurrentBuyPrice(quotedAssets);
+            saveAssetsToStorage(quotedAssets);
+          });
+          return enriched;
         });
       }
     } catch (error: any) {
