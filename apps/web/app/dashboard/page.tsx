@@ -628,6 +628,8 @@ export default function DashboardPage() {
 
     // Load assets from localStorage
     const assets = loadAssetsFromStorage();
+    // Keep poller baseline in sync so mount/loadData doesn't trigger a duplicate recalc
+    sessionStorage.setItem('last_assets_string', JSON.stringify(assets));
     
     if (assets.length > 0) {
       // Calculate total value in TRY
