@@ -87,6 +87,7 @@ export interface PriceResponse {
   symbol: string;
   price: {
     value: number;
+    buyValue?: number;
     currency: string;
     timestamp: string;
   };
@@ -94,6 +95,7 @@ export interface PriceResponse {
 
 export interface PriceWithCurrency {
   value: number;
+  buyValue: number;
   currency: string;
 }
 

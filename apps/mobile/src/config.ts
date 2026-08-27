@@ -10,7 +10,7 @@ export const API_BASE_URL = API_PRIMARY_URL;
 
 /** Public legal pages hosted with the web app (Play / App Store disclosures). */
 export const LEGAL_URLS = {
-  privacy: `${API_PRIMARY_URL}/privacy`,
+  privacy: `${API_PRIMARY_URL}/privacy_policy`,
   terms: `${API_PRIMARY_URL}/terms`,
   kvkk: `${API_PRIMARY_URL}/kvkk`,
 } as const;

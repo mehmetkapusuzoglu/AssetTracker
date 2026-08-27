@@ -39,7 +39,8 @@ async function fillMissingPrices(
         if (type === 'FUND') {
           const quote = await getFundPrice(asset.symbol);
           if (quote?.son_fiyat != null && Number(quote.son_fiyat) > 0) {
-            prices.set(key, {value: Number(quote.son_fiyat), currency: 'TRY'});
+            const value = Number(quote.son_fiyat);
+            prices.set(key, {value, buyValue: value, currency: 'TRY'});
           }
           return;
         }
@@ -51,19 +52,23 @@ async function fillMissingPrices(
               String(quote.quote_asset || '').toUpperCase() === 'TRY'
                 ? 'TRY'
                 : 'USD';
-            prices.set(key, {value: Number(quote.last_price), currency});
+            const value = Number(quote.last_price);
+            prices.set(key, {value, buyValue: value, currency});
           }
           return;
         }
 
         if (type === 'CASH') {
           if (asset.symbol.toUpperCase() === 'TRY') {
-            prices.set(key, {value: 1, currency: 'TRY'});
+            prices.set(key, {value: 1, buyValue: 1, currency: 'TRY'});
             return;
           }
           const details = await getCurrencyDetails(asset.symbol);
           if (details?.satisNumeric != null && details.satisNumeric > 0) {
-            prices.set(key, {value: details.satisNumeric, currency: 'TRY'});
+            const value = details.satisNumeric;
+            const buyValue =
+              details.alisNumeric > 0 ? details.alisNumeric : value;
+            prices.set(key, {value, buyValue, currency: 'TRY'});
           }
         }
       } catch (error) {
@@ -105,6 +110,7 @@ export async function fetchMultiplePrices(
         const key = priceKey(item.type, item.symbol);
         prices.set(key, {
           value: item.price.value,
+          buyValue: item.price.buyValue ?? item.price.value,
           currency: item.price.currency,
         });
       });

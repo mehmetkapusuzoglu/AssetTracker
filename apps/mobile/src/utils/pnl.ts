@@ -1,4 +1,9 @@
 import type {Asset} from '@/types';
+import {
+  backfillDealerBuyQuotes,
+  enrichAssetMarketQuotes,
+  sumAssetLiquidationValueInTRY,
+} from '@/utils/market-quotes';
 
 export function formatCurrency(
   value: number,
@@ -215,10 +220,17 @@ export function normalizePortfolioAssets(
   assets: Asset[],
   rates: Map<string, number>,
 ): Asset[] {
-  return calculateAssetGains(fixCryptoAssets(assets, rates), rates);
+  return calculateAssetGains(fixCryptoAssets(assets, rates), rates).map(asset =>
+    enrichAssetMarketQuotes(asset, rates),
+  );
 }
 
-export function portfolioTotals(assets: Asset[]) {
+export {backfillDealerBuyQuotes};
+
+export function portfolioTotals(
+  assets: Asset[],
+  rates: Map<string, number>,
+) {
   const totalValue = assets.reduce(
     (sum, a) => sum + (a.currentValueInTRY || 0),
     0,
@@ -226,7 +238,17 @@ export function portfolioTotals(assets: Asset[]) {
   const totalGain = assets.reduce((sum, a) => sum + (a.gainInTRY || 0), 0);
   const totalCost = totalValue - totalGain;
   const gainPercent = totalCost > 0 ? (totalGain / totalCost) * 100 : 0;
-  return {totalValue, totalGain, totalCost, gainPercent};
+  const totalPurchaseValueAtCurrentBuyPrice = sumAssetLiquidationValueInTRY(
+    assets,
+    rates,
+  );
+  return {
+    totalValue,
+    totalGain,
+    totalCost,
+    gainPercent,
+    totalPurchaseValueAtCurrentBuyPrice,
+  };
 }
 
 export function allocationByType(

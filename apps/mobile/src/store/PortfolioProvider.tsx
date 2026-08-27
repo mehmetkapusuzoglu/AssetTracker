@@ -22,6 +22,7 @@ import {
   convertToTRYSync,
   formatCurrencyForDisplay,
   normalizePortfolioAssets,
+  backfillDealerBuyQuotes,
   portfolioTotals,
 } from '@/utils/pnl';
 import {
@@ -172,9 +173,10 @@ export function PortfolioProvider({children}: {children: React.ReactNode}) {
 
   const applyNormalized = useCallback(
     async (list: Asset[], rates: Map<string, number>) => {
-      const normalized = normalizePortfolioAssets(list, rates);
-      await persist(normalized);
-      return normalized;
+      const withGains = normalizePortfolioAssets(list, rates);
+      const quoted = await backfillDealerBuyQuotes(withGains, rates);
+      await persist(quoted);
+      return quoted;
     },
     [persist],
   );
@@ -194,7 +196,13 @@ export function PortfolioProvider({children}: {children: React.ReactNode}) {
         setGuestRefreshKey(guestKey);
         const parsed = stored ? JSON.parse(stored) : [];
         const list: Asset[] = Array.isArray(parsed) ? parsed : [];
-        setAssets(normalizePortfolioAssets(list, rates));
+        const withGains = normalizePortfolioAssets(list, rates);
+        const quoted = await backfillDealerBuyQuotes(withGains, rates);
+        if (cancelled) return;
+        setAssets(quoted);
+        if (quoted.length > 0) {
+          await persist(quoted);
+        }
         const logParsed = storedLog ? JSON.parse(storedLog) : [];
         setActivityLog(Array.isArray(logParsed) ? logParsed : []);
       } catch (e) {
@@ -208,7 +216,10 @@ export function PortfolioProvider({children}: {children: React.ReactNode}) {
     };
   }, []);
 
-  const totals = useMemo(() => portfolioTotals(assets), [assets]);
+  const totals = useMemo(
+    () => portfolioTotals(assets, exchangeRates),
+    [assets, exchangeRates],
+  );
   const calcs = useMemo(
     () => toAssetCalcs(assets, exchangeRates),
     [assets, exchangeRates],
@@ -244,9 +255,16 @@ export function PortfolioProvider({children}: {children: React.ReactNode}) {
   const refreshRates = useCallback(async () => {
     const rates = await getAllExchangeRates('TRY');
     setExchangeRates(rates);
-    setAssets(prev => normalizePortfolioAssets(prev, rates));
+    setAssets(prev => {
+      const withGains = normalizePortfolioAssets(prev, rates);
+      void backfillDealerBuyQuotes(withGains, rates).then(async quoted => {
+        setAssets(quoted);
+        await persist(quoted);
+      });
+      return withGains;
+    });
     return rates;
-  }, []);
+  }, [persist]);
 
   const addAsset = useCallback(
     async (input: CreateAssetInput) => {
@@ -344,7 +362,7 @@ export function PortfolioProvider({children}: {children: React.ReactNode}) {
     }
     if (assets.length === 0) return {ok: true};
 
-    const previousValue = portfolioTotals(assets).totalValue;
+    const previousValue = portfolioTotals(assets, exchangeRates).totalValue;
     setRefreshing(true);
     try {
       const rates = await getAllExchangeRates('TRY');
@@ -358,6 +376,7 @@ export function PortfolioProvider({children}: {children: React.ReactNode}) {
         const price = prices.get(key);
         if (!price) return asset;
         const currentPrice = price.value;
+        const buyPrice = price.buyValue > 0 ? price.buyValue : currentPrice;
         const currentCurrency =
           asset.type.toLowerCase() === 'crypto'
             ? 'USD'
@@ -365,13 +384,14 @@ export function PortfolioProvider({children}: {children: React.ReactNode}) {
         return {
           ...asset,
           currentPrice,
+          currentBuyPrice: buyPrice,
           currentCurrency,
           currentValue: asset.quantity * currentPrice,
         };
       });
 
       const normalized = await applyNormalized(updated, rates);
-      const currentValue = portfolioTotals(normalized).totalValue;
+      const currentValue = portfolioTotals(normalized, rates).totalValue;
       const change = currentValue - previousValue;
 
       if (user) {
@@ -391,6 +411,7 @@ export function PortfolioProvider({children}: {children: React.ReactNode}) {
     }
   }, [
     assets,
+    exchangeRates,
     user,
     remainingValuations,
     applyNormalized,

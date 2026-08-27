@@ -297,10 +297,10 @@ export function Navigation() {
                       </p>
                     </div>
                     <Link
-                      href="/privacy"
+                      href="/privacy_policy"
                       role="menuitem"
                       className={`${menuItemClass} ${
-                        isActive('/privacy') ? 'bg-sky-50/80 dark:bg-sky-950/30' : ''
+                        isActive('/privacy_policy') ? 'bg-sky-50/80 dark:bg-sky-950/30' : ''
                       }`}
                       onClick={() => setAccountMenuOpen(false)}
                     >

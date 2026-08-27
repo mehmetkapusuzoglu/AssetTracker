@@ -14,6 +14,7 @@ type SummaryTotals = {
   totalGain: number;
   totalCost: number;
   gainPercent: number;
+  totalPurchaseValueAtCurrentBuyPrice: number;
 };
 
 type Props = {
@@ -102,7 +103,7 @@ export function PortfolioSummaryCards({
             <Text
               style={[styles.metaValue, {color: colors.textPrimary}]}
               numberOfLines={1}>
-              {formatDisplay(totals.totalCost, 'TRY')}
+              {formatDisplay(totals.totalPurchaseValueAtCurrentBuyPrice, 'TRY')}
             </Text>
           </View>
         </View>
