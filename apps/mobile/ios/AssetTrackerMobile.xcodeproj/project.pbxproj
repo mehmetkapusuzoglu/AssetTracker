@@ -15,6 +15,16 @@
 		5E3E5D03506CC7760CA185A7 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = 13B07FB81A68108700A75B9A /* PrivacyInfo.xcprivacy */; };
 		7699B88040F8A987B510C191 /* libPods-AssetTrackerMobile-AssetTrackerMobileTests.a in Frameworks */ = {isa = PBXBuildFile; fileRef = 19F6CBCC0A4E27FBF8BF4A61 /* libPods-AssetTrackerMobile-AssetTrackerMobileTests.a */; };
 		81AB9BB82411601600AC10FF /* LaunchScreen.storyboard in Resources */ = {isa = PBXBuildFile; fileRef = 81AB9BB72411601600AC10FF /* LaunchScreen.storyboard */; };
+		A1B2C3D81A68108700A75B9A /* WidgetBridgeModule.mm in Sources */ = {isa = PBXBuildFile; fileRef = A1B2C3D51A68108700A75B9A /* WidgetBridgeModule.mm */; };
+		A1B2C3D91A68108700A75B9A /* WidgetReloader.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1B2C3D61A68108700A75B9A /* WidgetReloader.swift */; };
+		B2C3D4E81A68108800A75B9A /* PortfolioWidget.swift in Sources */ = {isa = PBXBuildFile; fileRef = B2C3D4E11A68108800A75B9A /* PortfolioWidget.swift */; };
+		B2C3D4F61A68108800A75B9A /* RefreshPortfolioIntent.swift in Sources */ = {isa = PBXBuildFile; fileRef = C3D4E5F11A68108900A75B9A /* RefreshPortfolioIntent.swift */; };
+		B2C3D4F71A68108800A75B9A /* WidgetPriceService.swift in Sources */ = {isa = PBXBuildFile; fileRef = C3D4E5F21A68108900A75B9A /* WidgetPriceService.swift */; };
+		D4E5F6A21A68108900A75B9A /* WidgetModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = D4E5F6A11A68108900A75B9A /* WidgetModels.swift */; };
+		C3D4E5F51A68108900A75B9A /* AppIntents.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = C3D4E5F41A68108900A75B9A /* AppIntents.framework */; };
+		B2C3D4E91A68108800A75B9A /* WidgetKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = B2C3D4E51A68108800A75B9A /* WidgetKit.framework */; };
+		B2C3D4EA1A68108800A75B9A /* SwiftUI.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = B2C3D4E61A68108800A75B9A /* SwiftUI.framework */; };
+		B2C3D4EB1A68108800A75B9A /* PortfolioWidget.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = B2C3D4E41A68108800A75B9A /* PortfolioWidget.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -24,6 +34,13 @@
 			proxyType = 1;
 			remoteGlobalIDString = 13B07F861A680F5B00A75B9A;
 			remoteInfo = AssetTrackerMobile;
+		};
+		B2C3D4F11A68108800A75B9A /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 83CBB9F71A601CBA00E9B192 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = B2C3D4EC1A68108800A75B9A;
+			remoteInfo = PortfolioWidget;
 		};
 /* End PBXContainerItemProxy section */
 
@@ -44,8 +61,22 @@
 		5B7EB9410499542E8C5724F5 /* Pods-AssetTrackerMobile-AssetTrackerMobileTests.debug.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; name = "Pods-AssetTrackerMobile-AssetTrackerMobileTests.debug.xcconfig"; path = "Target Support Files/Pods-AssetTrackerMobile-AssetTrackerMobileTests/Pods-AssetTrackerMobile-AssetTrackerMobileTests.debug.xcconfig"; sourceTree = "<group>"; };
 		5DCACB8F33CDC322A6C60F78 /* libPods-AssetTrackerMobile.a */ = {isa = PBXFileReference; explicitFileType = archive.ar; includeInIndex = 0; path = "libPods-AssetTrackerMobile.a"; sourceTree = BUILT_PRODUCTS_DIR; };
 		81AB9BB72411601600AC10FF /* LaunchScreen.storyboard */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = file.storyboard; name = LaunchScreen.storyboard; path = AssetTrackerMobile/LaunchScreen.storyboard; sourceTree = "<group>"; };
+		A1B2C3D41A68108700A75B9A /* WidgetBridgeModule.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; name = WidgetBridgeModule.h; path = AssetTrackerMobile/WidgetBridgeModule.h; sourceTree = "<group>"; };
+		A1B2C3D51A68108700A75B9A /* WidgetBridgeModule.mm */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.objcpp; name = WidgetBridgeModule.mm; path = AssetTrackerMobile/WidgetBridgeModule.mm; sourceTree = "<group>"; };
+		A1B2C3D61A68108700A75B9A /* WidgetReloader.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; name = WidgetReloader.swift; path = AssetTrackerMobile/WidgetReloader.swift; sourceTree = "<group>"; };
+		A1B2C3D71A68108700A75B9A /* AssetTrackerMobile.entitlements */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = text.plist.entitlements; name = AssetTrackerMobile.entitlements; path = AssetTrackerMobile/AssetTrackerMobile.entitlements; sourceTree = "<group>"; };
 		89C6BE57DB24E9ADA2F236DE /* Pods-AssetTrackerMobile-AssetTrackerMobileTests.release.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; name = "Pods-AssetTrackerMobile-AssetTrackerMobileTests.release.xcconfig"; path = "Target Support Files/Pods-AssetTrackerMobile-AssetTrackerMobileTests/Pods-AssetTrackerMobile-AssetTrackerMobileTests.release.xcconfig"; sourceTree = "<group>"; };
 		ED297162215061F000B7C4FE /* JavaScriptCore.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = JavaScriptCore.framework; path = System/Library/Frameworks/JavaScriptCore.framework; sourceTree = SDKROOT; };
+		B2C3D4E11A68108800A75B9A /* PortfolioWidget.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PortfolioWidget.swift; sourceTree = "<group>"; };
+		B2C3D4E21A68108800A75B9A /* PortfolioWidget.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = PortfolioWidget.entitlements; sourceTree = "<group>"; };
+		B2C3D4E31A68108800A75B9A /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		B2C3D4E41A68108800A75B9A /* PortfolioWidget.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = PortfolioWidget.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		B2C3D4E51A68108800A75B9A /* WidgetKit.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = WidgetKit.framework; path = System/Library/Frameworks/WidgetKit.framework; sourceTree = SDKROOT; };
+		B2C3D4E61A68108800A75B9A /* SwiftUI.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = SwiftUI.framework; path = System/Library/Frameworks/SwiftUI.framework; sourceTree = SDKROOT; };
+		C3D4E5F11A68108900A75B9A /* RefreshPortfolioIntent.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RefreshPortfolioIntent.swift; sourceTree = "<group>"; };
+		C3D4E5F21A68108900A75B9A /* WidgetPriceService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WidgetPriceService.swift; sourceTree = "<group>"; };
+		D4E5F6A11A68108900A75B9A /* WidgetModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WidgetModels.swift; sourceTree = "<group>"; };
+		C3D4E5F41A68108900A75B9A /* AppIntents.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = AppIntents.framework; path = System/Library/Frameworks/AppIntents.framework; sourceTree = SDKROOT; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -65,7 +96,31 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		B2C3D4EE1A68108800A75B9A /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				B2C3D4E91A68108800A75B9A /* WidgetKit.framework in Frameworks */,
+				B2C3D4EA1A68108800A75B9A /* SwiftUI.framework in Frameworks */,
+				C3D4E5F51A68108900A75B9A /* AppIntents.framework in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXCopyFilesBuildPhase section */
+		B2C3D4F01A68108800A75B9A /* Embed Foundation Extensions */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 13;
+			files = (
+				B2C3D4EB1A68108800A75B9A /* PortfolioWidget.appex in Embed Foundation Extensions */,
+			);
+			name = "Embed Foundation Extensions";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXGroup section */
 		00E356EF1AD99517003FC87E /* AssetTrackerMobileTests */ = {
@@ -90,6 +145,10 @@
 			children = (
 				13B07FAF1A68108700A75B9A /* AppDelegate.h */,
 				13B07FB01A68108700A75B9A /* AppDelegate.mm */,
+				A1B2C3D41A68108700A75B9A /* WidgetBridgeModule.h */,
+				A1B2C3D51A68108700A75B9A /* WidgetBridgeModule.mm */,
+				A1B2C3D61A68108700A75B9A /* WidgetReloader.swift */,
+				A1B2C3D71A68108700A75B9A /* AssetTrackerMobile.entitlements */,
 				13B07FB51A68108700A75B9A /* Images.xcassets */,
 				13B07FB61A68108700A75B9A /* Info.plist */,
 				81AB9BB72411601600AC10FF /* LaunchScreen.storyboard */,
@@ -103,6 +162,9 @@
 			isa = PBXGroup;
 			children = (
 				ED297162215061F000B7C4FE /* JavaScriptCore.framework */,
+				B2C3D4E51A68108800A75B9A /* WidgetKit.framework */,
+				B2C3D4E61A68108800A75B9A /* SwiftUI.framework */,
+				C3D4E5F41A68108900A75B9A /* AppIntents.framework */,
 				5DCACB8F33CDC322A6C60F78 /* libPods-AssetTrackerMobile.a */,
 				19F6CBCC0A4E27FBF8BF4A61 /* libPods-AssetTrackerMobile-AssetTrackerMobileTests.a */,
 			);
@@ -120,6 +182,7 @@
 			isa = PBXGroup;
 			children = (
 				13B07FAE1A68108700A75B9A /* AssetTrackerMobile */,
+				B2C3D4E71A68108800A75B9A /* PortfolioWidget */,
 				832341AE1AAA6A7D00B99B32 /* Libraries */,
 				00E356EF1AD99517003FC87E /* AssetTrackerMobileTests */,
 				83CBBA001A601CBA00E9B192 /* Products */,
@@ -135,9 +198,23 @@
 			isa = PBXGroup;
 			children = (
 				13B07F961A680F5B00A75B9A /* AssetTrackerMobile.app */,
+				B2C3D4E41A68108800A75B9A /* PortfolioWidget.appex */,
 				00E356EE1AD99517003FC87E /* AssetTrackerMobileTests.xctest */,
 			);
 			name = Products;
+			sourceTree = "<group>";
+		};
+		B2C3D4E71A68108800A75B9A /* PortfolioWidget */ = {
+			isa = PBXGroup;
+			children = (
+				B2C3D4E11A68108800A75B9A /* PortfolioWidget.swift */,
+				C3D4E5F11A68108900A75B9A /* RefreshPortfolioIntent.swift */,
+				C3D4E5F21A68108900A75B9A /* WidgetPriceService.swift */,
+				D4E5F6A11A68108900A75B9A /* WidgetModels.swift */,
+				B2C3D4E21A68108800A75B9A /* PortfolioWidget.entitlements */,
+				B2C3D4E31A68108800A75B9A /* Info.plist */,
+			);
+			path = PortfolioWidget;
 			sourceTree = "<group>";
 		};
 		BBD78D7AC51CEA395F1C20DB /* Pods */ = {
@@ -186,15 +263,34 @@
 				00DD1BFF1BD5951E006B06BC /* Bundle React Native code and images */,
 				00EEFC60759A1932668264C0 /* [CP] Embed Pods Frameworks */,
 				E235C05ADACE081382539298 /* [CP] Copy Pods Resources */,
+				B2C3D4F01A68108800A75B9A /* Embed Foundation Extensions */,
 			);
 			buildRules = (
 			);
 			dependencies = (
+				B2C3D4F21A68108800A75B9A /* PBXTargetDependency */,
 			);
 			name = AssetTrackerMobile;
 			productName = AssetTrackerMobile;
 			productReference = 13B07F961A680F5B00A75B9A /* AssetTrackerMobile.app */;
 			productType = "com.apple.product-type.application";
+		};
+		B2C3D4EC1A68108800A75B9A /* PortfolioWidget */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = B2C3D4F31A68108800A75B9A /* Build configuration list for PBXNativeTarget "PortfolioWidget" */;
+			buildPhases = (
+				B2C3D4ED1A68108800A75B9A /* Sources */,
+				B2C3D4EE1A68108800A75B9A /* Frameworks */,
+				B2C3D4EF1A68108800A75B9A /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = PortfolioWidget;
+			productName = PortfolioWidget;
+			productReference = B2C3D4E41A68108800A75B9A /* PortfolioWidget.appex */;
+			productType = "com.apple.product-type.app-extension";
 		};
 /* End PBXNativeTarget section */
 
@@ -210,6 +306,9 @@
 					};
 					13B07F861A680F5B00A75B9A = {
 						LastSwiftMigration = 1120;
+					};
+					B2C3D4EC1A68108800A75B9A = {
+						CreatedOnToolsVersion = 15.0;
 					};
 				};
 			};
@@ -227,6 +326,7 @@
 			projectRoot = "";
 			targets = (
 				13B07F861A680F5B00A75B9A /* AssetTrackerMobile */,
+				B2C3D4EC1A68108800A75B9A /* PortfolioWidget */,
 				00E356ED1AD99517003FC87E /* AssetTrackerMobileTests */,
 			);
 		};
@@ -247,6 +347,13 @@
 				81AB9BB82411601600AC10FF /* LaunchScreen.storyboard in Resources */,
 				13B07FBF1A68108700A75B9A /* Images.xcassets in Resources */,
 				5E3E5D03506CC7760CA185A7 /* PrivacyInfo.xcprivacy in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		B2C3D4EF1A68108800A75B9A /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -414,6 +521,19 @@
 			files = (
 				13B07FBC1A68108700A75B9A /* AppDelegate.mm in Sources */,
 				13B07FC11A68108700A75B9A /* main.m in Sources */,
+				A1B2C3D81A68108700A75B9A /* WidgetBridgeModule.mm in Sources */,
+				A1B2C3D91A68108700A75B9A /* WidgetReloader.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		B2C3D4ED1A68108800A75B9A /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				D4E5F6A21A68108900A75B9A /* WidgetModels.swift in Sources */,
+				B2C3D4E81A68108800A75B9A /* PortfolioWidget.swift in Sources */,
+				B2C3D4F61A68108800A75B9A /* RefreshPortfolioIntent.swift in Sources */,
+				B2C3D4F71A68108800A75B9A /* WidgetPriceService.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -424,6 +544,11 @@
 			isa = PBXTargetDependency;
 			target = 13B07F861A680F5B00A75B9A /* AssetTrackerMobile */;
 			targetProxy = 00E356F41AD99517003FC87E /* PBXContainerItemProxy */;
+		};
+		B2C3D4F21A68108800A75B9A /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = B2C3D4EC1A68108800A75B9A /* PortfolioWidget */;
+			targetProxy = B2C3D4F11A68108800A75B9A /* PBXContainerItemProxy */;
 		};
 /* End PBXTargetDependency section */
 
@@ -485,6 +610,7 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CLANG_ENABLE_MODULES = YES;
+				CODE_SIGN_ENTITLEMENTS = AssetTrackerMobile/AssetTrackerMobile.entitlements;
 				CURRENT_PROJECT_VERSION = 1;
 				DEVELOPMENT_TEAM = RA9H6LC9H2;
 				ENABLE_BITCODE = NO;
@@ -516,6 +642,7 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CLANG_ENABLE_MODULES = YES;
+				CODE_SIGN_ENTITLEMENTS = AssetTrackerMobile/AssetTrackerMobile.entitlements;
 				CURRENT_PROJECT_VERSION = 1;
 				DEVELOPMENT_TEAM = RA9H6LC9H2;
 				INFOPLIST_FILE = AssetTrackerMobile/Info.plist;
@@ -536,6 +663,61 @@
 				SWIFT_VERSION = 5.0;
 				TARGETED_DEVICE_FAMILY = "1,2";
 				VERSIONING_SYSTEM = "apple-generic";
+			};
+			name = Release;
+		};
+		B2C3D4F41A68108800A75B9A /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CLANG_ENABLE_MODULES = YES;
+				CODE_SIGN_ENTITLEMENTS = PortfolioWidget/PortfolioWidget.entitlements;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = RA9H6LC9H2;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = PortfolioWidget/Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = "Asset Tracker";
+				IPHONEOS_DEPLOYMENT_TARGET = 15.1;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.muberracelen.assettracker.PortfolioWidget;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		B2C3D4F51A68108800A75B9A /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CLANG_ENABLE_MODULES = YES;
+				CODE_SIGN_ENTITLEMENTS = PortfolioWidget/PortfolioWidget.entitlements;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = RA9H6LC9H2;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = PortfolioWidget/Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = "Asset Tracker";
+				IPHONEOS_DEPLOYMENT_TARGET = 15.1;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.muberracelen.assettracker.PortfolioWidget;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
 			};
 			name = Release;
 		};
@@ -702,6 +884,15 @@
 			buildConfigurations = (
 				13B07F941A680F5B00A75B9A /* Debug */,
 				13B07F951A680F5B00A75B9A /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		B2C3D4F31A68108800A75B9A /* Build configuration list for PBXNativeTarget "PortfolioWidget" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				B2C3D4F41A68108800A75B9A /* Debug */,
+				B2C3D4F51A68108800A75B9A /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;

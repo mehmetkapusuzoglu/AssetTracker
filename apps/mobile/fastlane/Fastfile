@@ -1,0 +1,85 @@
+# Fastlane lanes for Asset Tracker Mobile
+# Upload lanes require credentials configured in MANUAL_SETUP.md — they will fail without secrets.
+
+default_platform(:ios)
+
+MOBILE_ROOT = File.expand_path("..", __dir__)
+IOS_WORKSPACE = File.join(MOBILE_ROOT, "ios/AssetTrackerMobile.xcworkspace")
+IOS_SCHEME = "AssetTrackerMobile"
+ANDROID_MODULE = File.join(MOBILE_ROOT, "android")
+
+def ensure_monorepo_deps
+  monorepo_root = File.expand_path("../../..", __dir__)
+  sh("cd #{monorepo_root} && pnpm install --frozen-lockfile")
+end
+
+platform :ios do
+  desc "Build iOS release archive (no upload). Useful for local verification."
+  lane :build do
+    ensure_monorepo_deps
+    cocoapods(
+      podfile: File.join(MOBILE_ROOT, "ios/Podfile"),
+      try_repo_update_on_error: true
+    )
+    build_app(
+      workspace: IOS_WORKSPACE,
+      scheme: IOS_SCHEME,
+      configuration: "Release",
+      export_method: "app-store",
+      output_directory: File.join(MOBILE_ROOT, "build/ios"),
+      output_name: "AssetTrackerMobile.ipa",
+      skip_codesigning: true # CI / local without Match; set false when signing is configured
+    )
+  end
+
+  desc "Upload beta build to TestFlight (requires Match + App Store Connect API key or Apple ID)"
+  lane :beta do
+    ensure_monorepo_deps
+    # Uncomment after Match is configured (see MANUAL_SETUP.md):
+    # match(type: "appstore", readonly: is_ci)
+    cocoapods(
+      podfile: File.join(MOBILE_ROOT, "ios/Podfile"),
+      try_repo_update_on_error: true
+    )
+    increment_build_number(xcodeproj: File.join(MOBILE_ROOT, "ios/AssetTrackerMobile.xcodeproj"))
+    build_app(
+      workspace: IOS_WORKSPACE,
+      scheme: IOS_SCHEME,
+      configuration: "Release",
+      export_method: "app-store"
+    )
+    upload_to_testflight(
+      skip_waiting_for_build_processing: true,
+      distribute_external: false
+    )
+  end
+end
+
+platform :android do
+  desc "Build release AAB (uses debug keystore until release signing is configured)"
+  lane :build do
+    ensure_monorepo_deps
+    gradle(
+      task: "bundle",
+      build_type: "Release",
+      project_dir: ANDROID_MODULE
+    )
+  end
+
+  desc "Upload AAB to Play Console internal testing track"
+  lane :internal do
+    ensure_monorepo_deps
+    gradle(
+      task: "bundle",
+      build_type: "Release",
+      project_dir: ANDROID_MODULE
+    )
+    upload_to_play_store(
+      track: "internal",
+      aab: lane_context[SharedValues::GRADLE_AAB_OUTPUT_PATH],
+      skip_upload_metadata: true,
+      skip_upload_images: true,
+      skip_upload_screenshots: true
+    )
+  end
+end

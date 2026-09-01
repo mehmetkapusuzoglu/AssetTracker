@@ -7,6 +7,7 @@ import {ToastProvider} from './ToastProvider';
 import {CurrencyProvider} from './CurrencyProvider';
 import {AuthProvider} from './AuthProvider';
 import {PortfolioProvider} from './PortfolioProvider';
+import {WidgetSync} from '@/components/WidgetSync';
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -26,7 +27,10 @@ export function AppProviders({children}: {children: React.ReactNode}) {
             <CurrencyProvider>
               <AuthProvider>
                 <QueryClientProvider client={queryClient}>
-                  <PortfolioProvider>{children}</PortfolioProvider>
+                  <PortfolioProvider>
+                    <WidgetSync />
+                    {children}
+                  </PortfolioProvider>
                 </QueryClientProvider>
               </AuthProvider>
             </CurrencyProvider>

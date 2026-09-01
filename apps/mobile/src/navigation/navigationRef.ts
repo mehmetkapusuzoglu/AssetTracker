@@ -8,19 +8,47 @@ export const navigationRef = createNavigationContainerRef<RootStackParamList>();
 
 let pendingPortfolioOpen = false;
 let pendingRefreshNudge = false;
+let pendingAutoRefresh = false;
 const refreshNudgeListeners = new Set<(active: boolean) => void>();
+const autoRefreshListeners = new Set<() => void>();
 
 function emitRefreshNudge(active: boolean) {
   pendingRefreshNudge = active;
   refreshNudgeListeners.forEach(listener => listener(active));
 }
 
-export function requestOpenPortfolio(options?: {refreshNudge?: boolean}) {
+export function requestOpenPortfolio(options?: {
+  refreshNudge?: boolean;
+  autoRefresh?: boolean;
+}) {
   pendingPortfolioOpen = true;
-  if (options?.refreshNudge !== false) {
+  if (options?.autoRefresh) {
+    pendingAutoRefresh = true;
+    autoRefreshListeners.forEach(listener => listener());
+  } else if (options?.refreshNudge !== false) {
     emitRefreshNudge(true);
   }
   openPortfolioIfReady();
+}
+
+/** Subscribe to widget / deep-link auto refresh requests. */
+export function subscribeWidgetAutoRefresh(listener: () => void): () => void {
+  autoRefreshListeners.add(listener);
+  if (pendingAutoRefresh) {
+    listener();
+  }
+  return () => {
+    autoRefreshListeners.delete(listener);
+  };
+}
+
+/** Returns true once when a widget refresh was requested. */
+export function consumeWidgetAutoRefresh(): boolean {
+  if (!pendingAutoRefresh) {
+    return false;
+  }
+  pendingAutoRefresh = false;
+  return true;
 }
 
 export function openPortfolioIfReady() {

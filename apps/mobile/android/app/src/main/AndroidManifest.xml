@@ -11,6 +11,10 @@
             <action android:name="android.intent.action.VIEW" />
             <data android:scheme="https" />
         </intent>
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:scheme="assettracker" />
+        </intent>
     </queries>
 
     <application
@@ -33,6 +37,28 @@
             <action android:name="android.intent.action.MAIN" />
             <category android:name="android.intent.category.LAUNCHER" />
         </intent-filter>
+        <intent-filter>
+            <action android:name="android.intent.action.VIEW" />
+            <category android:name="android.intent.category.DEFAULT" />
+            <category android:name="android.intent.category.BROWSABLE" />
+            <data
+                android:scheme="assettracker"
+                android:host="refresh-prices" />
+        </intent-filter>
       </activity>
+      <receiver
+        android:name=".widget.PortfolioWidgetProvider"
+        android:exported="true"
+        android:label="@string/widget_title_en">
+        <intent-filter>
+            <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+        </intent-filter>
+        <intent-filter>
+            <action android:name="com.assettrackermobile.widget.ACTION_REFRESH" />
+        </intent-filter>
+        <meta-data
+            android:name="android.appwidget.provider"
+            android:resource="@xml/portfolio_widget_info" />
+      </receiver>
     </application>
 </manifest>

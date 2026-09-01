@@ -101,6 +101,11 @@ export const translations: Record<Language, Dict> = {
     'portfolio.export': 'Export JSON',
     'portfolio.refreshLabel': 'Refresh',
     'portfolio.refreshNudgeHint': 'You have not refreshed prices today yet',
+    'widget.title': 'Asset Tracker',
+    'widget.valuation': 'Valuation',
+    'widget.daily': 'Today',
+    'widget.updated': 'Updated {{time}}',
+    'widget.empty': 'Open the app to sync your portfolio',
     'portfolio.refreshResult': '{{from}} → {{to}} ({{delta}})',
     'portfolio.syncLabel': 'Sync',
     'portfolio.importLabel': 'Import Data',
@@ -178,6 +183,37 @@ export const translations: Record<Language, Dict> = {
     'dashboard.tabScenarios': 'Scenarios',
     'dashboard.tabPerformance': 'Performance',
     'dashboard.tabRisk': 'Risk',
+    'dashboard.tabPair': 'Compare Assets',
+    'dashboard.pairCompareTitle': 'Head-To-Head Asset Comparison',
+    'dashboard.pairCompareDesc':
+      'Pick any two holdings to compare return, daily average P&L, value and portfolio weight',
+    'dashboard.pairAssetA': 'Asset A',
+    'dashboard.pairAssetB': 'Asset B',
+    'dashboard.pairSelectPlaceholder': 'Select an asset…',
+    'dashboard.pairSelectPrompt': 'Select an asset above to see details',
+    'dashboard.pairClear': 'Clear Selection',
+    'dashboard.pairSameAsset': 'Please choose two different assets',
+    'dashboard.pairNeedTwoTitle': 'At Least Two Assets Required',
+    'dashboard.pairNeedTwoDesc':
+      'Add another holding in Portfolio to unlock pairwise comparison',
+    'dashboard.pairBetterReturn': 'Higher Return',
+    'dashboard.pairMetricReturn': 'Return %',
+    'dashboard.pairMetricDailyAvg': 'Avg. Daily Return %',
+    'dashboard.pairMetricWeight': 'Portfolio Weight',
+    'dashboard.pairMetricGain': 'Gain / Loss',
+    'dashboard.pairChartPercent': 'Return, Daily Avg. And Weight (%)',
+    'dashboard.daysShort': 'd',
+    'dashboard.pairChartValue': 'Cost, Value And Gain (TRY)',
+    'dashboard.pairInsightBothFlat':
+      '{{a}} cost {{aCost}} and {{b}} cost {{bCost}}; neither has a meaningful profit or loss yet',
+    'dashboard.pairInsightSimilar':
+      '{{a}}: bought for {{aCost}}, return {{aRet}}. {{b}}: bought for {{bCost}}, return {{bRet}}. Returns are similar',
+    'dashboard.pairInsightBetterLowerCost':
+      '{{better}}: bought for {{betterCost}}, return {{betterRet}} ({{betterGain}}). {{worse}}: bought for {{worseCost}}, return {{worseRet}} ({{worseGain}}). {{better}} delivered a higher return with a lower or equal purchase cost',
+    'dashboard.pairInsightBetterHigherCost':
+      '{{better}}: bought for {{betterCost}}, return {{betterRet}} ({{betterGain}}). {{worse}}: bought for {{worseCost}}, return {{worseRet}} ({{worseGain}}). {{better}} has the higher return, though its purchase cost is higher',
+    'dashboard.pairInsightBothLoss':
+      '{{better}}: bought for {{betterCost}}, return {{betterRet}} ({{betterGain}}). {{worse}}: bought for {{worseCost}}, return {{worseRet}} ({{worseGain}}). Both are in loss; {{better}} is relatively less negative',
     'dashboard.todaySummary': 'Today’s Portfolio Snapshot',
     'dashboard.whatIfTitle': 'What If I Invested In Only One Type?',
     'dashboard.whatIfDesc':
@@ -441,6 +477,11 @@ export const translations: Record<Language, Dict> = {
     'portfolio.export': 'JSON Dışa Aktar',
     'portfolio.refreshLabel': 'Yenile',
     'portfolio.refreshNudgeHint': 'Bugün henüz fiyat yenilemediniz',
+    'widget.title': 'Varlık Takip',
+    'widget.valuation': 'Değerleme',
+    'widget.daily': 'Bugün',
+    'widget.updated': 'Güncellendi {{time}}',
+    'widget.empty': 'Portföyünüzü senkronize etmek için uygulamayı açın',
     'portfolio.refreshResult': '{{from}} → {{to}} ({{delta}})',
     'portfolio.syncLabel': 'Senkron',
     'portfolio.importLabel': 'İçe Aktar',
@@ -518,6 +559,37 @@ export const translations: Record<Language, Dict> = {
     'dashboard.tabScenarios': 'Senaryolar',
     'dashboard.tabPerformance': 'Performans',
     'dashboard.tabRisk': 'Risk',
+    'dashboard.tabPair': 'Varlık Karşılaştır',
+    'dashboard.pairCompareTitle': 'İki Varlık Finans Karşılaştırması',
+    'dashboard.pairCompareDesc':
+      'İstediğiniz iki varlığı seçerek getiri, günlük ortalama kar/zarar, değer ve portföy ağırlığını karşılaştırın',
+    'dashboard.pairAssetA': 'Varlık A',
+    'dashboard.pairAssetB': 'Varlık B',
+    'dashboard.pairSelectPlaceholder': 'Varlık seçin…',
+    'dashboard.pairSelectPrompt': 'Detaylar için yukarıdan bir varlık seçin',
+    'dashboard.pairClear': 'Seçimi Temizle',
+    'dashboard.pairSameAsset': 'Lütfen iki farklı varlık seçin',
+    'dashboard.pairNeedTwoTitle': 'En Az İki Varlık Gerekli',
+    'dashboard.pairNeedTwoDesc':
+      'Çift karşılaştırma için Portföy’e bir varlık daha ekleyin',
+    'dashboard.pairBetterReturn': 'Daha Yüksek Getiri',
+    'dashboard.pairMetricReturn': 'Getiri %',
+    'dashboard.pairMetricDailyAvg': 'Ort. Günlük Getiri %',
+    'dashboard.pairMetricWeight': 'Portföy Ağırlığı',
+    'dashboard.pairMetricGain': 'Kar / Zarar',
+    'dashboard.pairChartPercent': 'Getiri, Günlük Ort. Ve Ağırlık (%)',
+    'dashboard.daysShort': 'g',
+    'dashboard.pairChartValue': 'Maliyet, Değer Ve Kar (TRY)',
+    'dashboard.pairInsightBothFlat':
+      '{{a}} alış maliyeti {{aCost}}, {{b}} alış maliyeti {{bCost}}; henüz anlamlı kar veya zarar yok',
+    'dashboard.pairInsightSimilar':
+      '{{a}}: {{aCost}} alış, getiri {{aRet}}. {{b}}: {{bCost}} alış, getiri {{bRet}}. Getiriler birbirine yakın',
+    'dashboard.pairInsightBetterLowerCost':
+      '{{better}}: {{betterCost}} alış, getiri {{betterRet}} ({{betterGain}}). {{worse}}: {{worseCost}} alış, getiri {{worseRet}} ({{worseGain}}). {{better}}, daha düşük veya eşit maliyetle daha yüksek getiri sağlamış',
+    'dashboard.pairInsightBetterHigherCost':
+      '{{better}}: {{betterCost}} alış, getiri {{betterRet}} ({{betterGain}}). {{worse}}: {{worseCost}} alış, getiri {{worseRet}} ({{worseGain}}). {{better}} getirisi daha yüksek; alış maliyeti ise daha fazla',
+    'dashboard.pairInsightBothLoss':
+      '{{better}}: {{betterCost}} alış, getiri {{betterRet}} ({{betterGain}}). {{worse}}: {{worseCost}} alış, getiri {{worseRet}} ({{worseGain}}). İkisi de zararda; görece daha iyi olan {{better}}',
     'dashboard.todaySummary': 'Bugünkü Portföy Özeti',
     'dashboard.whatIfTitle': 'Sadece Tek Tipe Koysaydım?',
     'dashboard.whatIfDesc':

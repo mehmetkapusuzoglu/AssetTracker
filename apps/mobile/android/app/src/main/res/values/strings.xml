@@ -1,3 +1,15 @@
 <resources>
     <string name="app_name">Asset Tracker</string>
+    <string name="widget_description_en">Portfolio total and quick valuation</string>
+    <string name="widget_description_tr">Portföy toplamı ve hızlı değerleme</string>
+    <string name="widget_title_en">Asset Tracker</string>
+    <string name="widget_title_tr">Varlık Takip</string>
+    <string name="widget_valuation_en">Valuation</string>
+    <string name="widget_valuation_tr">Değerleme</string>
+    <string name="widget_daily_en">Today</string>
+    <string name="widget_daily_tr">Bugün</string>
+    <string name="widget_updated_en">Updated %s</string>
+    <string name="widget_updated_tr">Güncellendi %s</string>
+    <string name="widget_empty_en">Open the app to sync your portfolio</string>
+    <string name="widget_empty_tr">Portföyünüzü senkronize etmek için uygulamayı açın</string>
 </resources>

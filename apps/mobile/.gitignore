@@ -51,6 +51,10 @@ yarn-error.log
 **/fastlane/Preview.html
 **/fastlane/screenshots
 **/fastlane/test_output
+**/fastlane/play-store-api-key.json
+**/fastlane/*.p12
+**/fastlane/*.pem
+**/fastlane/match/
 
 # Bundle artifact
 *.jsbundle

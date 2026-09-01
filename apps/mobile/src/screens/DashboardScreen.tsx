@@ -16,10 +16,11 @@ import {useTheme} from '@/store/ThemeProvider';
 import {useAuth} from '@/store/AuthProvider';
 import {formatPercent} from '@/utils/pnl';
 import {buildPortfolioAiInsight} from '@/utils/ai-insight';
+import {AssetPairCompare} from '@/components/AssetPairCompare';
 import {getAssetDisplayLabel, getTypeMeta} from '@/types';
 import {getValueChangeColor} from '@/theme';
 
-type AnalyticsLayer = 'summary' | 'scenarios' | 'risk';
+type AnalyticsLayer = 'summary' | 'scenarios' | 'risk' | 'pair';
 
 export function DashboardScreen() {
   const {
@@ -132,7 +133,9 @@ export function DashboardScreen() {
                   ? t('dashboard.todaySummary')
                   : layer === 'scenarios'
                     ? t('dashboard.whatIfTitle')
-                    : t('dashboard.concentrationTitle')}
+                    : layer === 'pair'
+                      ? t('dashboard.pairCompareTitle')
+                      : t('dashboard.concentrationTitle')}
               </Text>
               <View
                 style={[styles.storyTabs, {borderBottomColor: colors.border}]}>
@@ -141,6 +144,7 @@ export function DashboardScreen() {
                     ['summary', 'dashboard.tabSummary'],
                     ['scenarios', 'dashboard.tabScenarios'],
                     ['risk', 'dashboard.tabRisk'],
+                    ['pair', 'dashboard.tabPair'],
                   ] as const
                 ).map(([id, labelKey]) => {
                   const active = layer === id;
@@ -420,6 +424,15 @@ export function DashboardScreen() {
                   </Card>
                 ))}
               </>
+            ) : null}
+
+            {layer === 'pair' ? (
+              <AssetPairCompare
+                assets={comparisons.comparableAssets}
+                formatCurrency={(value, currency = 'TRY') =>
+                  formatDisplay(value, currency)
+                }
+              />
             ) : null}
 
             {layer === 'risk' ? (
