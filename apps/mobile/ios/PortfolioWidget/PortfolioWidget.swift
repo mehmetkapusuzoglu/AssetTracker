@@ -15,8 +15,10 @@ private enum WidgetColors {
 private struct WidgetCopy {
   let title: String
   let valuation: String
+  let overall: String
   let daily: String
   let updated: String
+  let loading: String
   let empty: String
 
   static func forLocale(_ locale: String) -> WidgetCopy {
@@ -24,16 +26,20 @@ private struct WidgetCopy {
       return WidgetCopy(
         title: "Varlık Takip",
         valuation: "Değerleme",
+        overall: "Genel",
         daily: "Bugün",
         updated: "Güncellendi %@",
+        loading: "Güncelleniyor…",
         empty: "Portföyünüzü senkronize etmek için uygulamayı açın"
       )
     }
     return WidgetCopy(
       title: "Asset Tracker",
       valuation: "Valuation",
+      overall: "Overall",
       daily: "Today",
       updated: "Updated %@",
+      loading: "Updating…",
       empty: "Open the app to sync your portfolio"
     )
   }
@@ -74,17 +80,37 @@ struct PortfolioWidgetEntryView: View {
     return WidgetColors.textSecondary
   }
 
-  var body: some View {
-    VStack(alignment: .leading, spacing: 0) {
-      headerRow
+  private var overallColor: Color {
+    if entry.snapshot.totalGainTry > 0 { return WidgetColors.gain }
+    if entry.snapshot.totalGainTry < 0 { return WidgetColors.loss }
+    return WidgetColors.textSecondary
+  }
 
-      if entry.snapshot.hasData && !entry.snapshot.totalValueFormatted.isEmpty {
-        dataContent
-      } else {
-        emptyContent
+  var body: some View {
+    ZStack {
+      VStack(alignment: .leading, spacing: 0) {
+        headerRow
+
+        if entry.snapshot.hasData && !entry.snapshot.totalValueFormatted.isEmpty {
+          dataContent
+        } else {
+          emptyContent
+        }
+
+        Spacer(minLength: 0)
       }
 
-      Spacer(minLength: 0)
+      if entry.snapshot.isRefreshing {
+        Color(red: 6 / 255, green: 16 / 255, blue: 24 / 255).opacity(0.8)
+        VStack(spacing: 8) {
+          ProgressView()
+            .controlSize(.regular)
+            .tint(WidgetColors.accent)
+          Text(copy.loading)
+            .font(.caption.weight(.bold))
+            .foregroundStyle(WidgetColors.textPrimary)
+        }
+      }
     }
     .padding(.horizontal, 8)
     .padding(.vertical, 6)
@@ -110,18 +136,28 @@ struct PortfolioWidgetEntryView: View {
         .foregroundStyle(WidgetColors.textPrimary)
         .lineLimit(1)
         .minimumScaleFactor(0.65)
-        .padding(.top, 2)
+        .padding(.top, 10)
 
       if family != .systemSmall {
+        HStack(spacing: 4) {
+          Text(copy.overall)
+            .font(.caption)
+            .foregroundStyle(WidgetColors.textSecondary)
+          Text(entry.snapshot.totalGainFormatted.isEmpty ? "₺0,00" : entry.snapshot.totalGainFormatted)
+            .font(.caption.weight(.bold))
+            .foregroundStyle(overallColor)
+        }
+        .padding(.top, 6)
+
         HStack(spacing: 4) {
           Text(copy.daily)
             .font(.caption)
             .foregroundStyle(WidgetColors.textSecondary)
           Text(entry.snapshot.dailyChangeFormatted)
-            .font(.caption)
+            .font(.caption.weight(.bold))
             .foregroundStyle(dailyColor)
         }
-        .padding(.top, 6)
+        .padding(.top, 2)
       }
 
       if !entry.snapshot.lastUpdatedFormatted.isEmpty {

@@ -225,31 +225,31 @@ function AssetCard({
       )}
       {statRow(
         t('dashboard.purchaseCost'),
-        <Text style={{fontWeight: '600'}}>
+        <Text style={{color: colors.textPrimary, fontWeight: '600'}}>
           {formatCurrency(asset.purchaseValueTRY, 'TRY')}
         </Text>,
       )}
       {statRow(
         t('dashboard.currentValueLabel'),
-        <Text style={{fontWeight: '600'}}>
+        <Text style={{color: colors.textPrimary, fontWeight: '600'}}>
           {formatCurrency(asset.currentValueTRY, 'TRY')}
         </Text>,
       )}
       {statRow(
         t('dashboard.pairMetricWeight'),
-        <Text style={{fontWeight: '600'}}>
+        <Text style={{color: colors.textPrimary, fontWeight: '600'}}>
           {asset.portfolioWeightPercent.toFixed(1)}%
         </Text>,
       )}
       {statRow(
         t('portfolio.quantity'),
-        <Text style={{fontWeight: '600'}}>
+        <Text style={{color: colors.textPrimary, fontWeight: '600'}}>
           {asset.quantity.toLocaleString('tr-TR')}
         </Text>,
       )}
       {statRow(
         t('portfolio.purchaseDate'),
-        <Text style={{fontWeight: '600', fontSize: 12}}>
+        <Text style={{color: colors.textPrimary, fontWeight: '600', fontSize: 12}}>
           {asset.purchaseDate || '—'}
         </Text>,
       )}
@@ -334,9 +334,6 @@ export function AssetPairCompare({assets, formatCurrency}: Props) {
 
   return (
     <>
-      <Text style={[styles.title, {color: colors.textPrimary}]}>
-        {t('dashboard.pairCompareTitle')}
-      </Text>
       <Text style={[styles.desc, {color: colors.textSecondary}]}>
         {t('dashboard.pairCompareDesc')}
       </Text>
@@ -544,8 +541,7 @@ export function AssetPairCompare({assets, formatCurrency}: Props) {
 }
 
 const styles = StyleSheet.create({
-  title: {fontSize: 16, fontWeight: '700'},
-  desc: {fontSize: 13, lineHeight: 18, marginTop: -4},
+  desc: {fontSize: 13, lineHeight: 18},
   selectorRow: {
     flexDirection: 'row',
     alignItems: 'flex-end',

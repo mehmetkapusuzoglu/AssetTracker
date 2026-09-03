@@ -9,6 +9,8 @@ export type WidgetAssetSnapshot = {
 export type WidgetSnapshot = {
   totalValueTRY: number;
   totalValueFormatted: string;
+  totalGainTRY: number;
+  totalGainFormatted: string;
   dailyChangeTRY: number;
   dailyChangeFormatted: string;
   lastUpdated: string;

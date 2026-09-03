@@ -40,15 +40,19 @@ object WidgetPriceRefresher {
 
     try {
       val previousTotal = WidgetDataStore.readTotalValueTry(context)
+      val previousGain = WidgetDataStore.readTotalGainTry(context)
       val rates = fetchExchangeRates()
       val prices = fetchBulkPrices(assets)
       val totalTry = computeTotalTry(assets, prices, rates)
       val changeTry = totalTry - previousTotal
+      val totalGainTry = previousGain + changeTry
       val locale = snapshot.locale
       val now = Date()
       val iso = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", Locale.US).format(now)
       val formattedTotal = formatTry(totalTry, locale)
       val formattedChange = formatSignedChange(changeTry, formatTry(kotlin.math.abs(changeTry), locale))
+      val formattedGain =
+          formatSignedChange(totalGainTry, formatTry(kotlin.math.abs(totalGainTry), locale))
       val formattedUpdated = formatTimestamp(now, locale)
 
       WidgetDataStore.saveSnapshotOnly(
@@ -56,6 +60,8 @@ object WidgetPriceRefresher {
           mapOf(
               WidgetDataStore.KEY_TOTAL_VALUE_TRY to totalTry,
               WidgetDataStore.KEY_TOTAL_VALUE_FORMATTED to formattedTotal,
+              WidgetDataStore.KEY_TOTAL_GAIN_TRY to totalGainTry,
+              WidgetDataStore.KEY_TOTAL_GAIN_FORMATTED to formattedGain,
               WidgetDataStore.KEY_DAILY_CHANGE_TRY to changeTry,
               WidgetDataStore.KEY_DAILY_CHANGE_FORMATTED to formattedChange,
               WidgetDataStore.KEY_LAST_UPDATED to iso,

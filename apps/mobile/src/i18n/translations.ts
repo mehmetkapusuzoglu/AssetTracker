@@ -183,7 +183,7 @@ export const translations: Record<Language, Dict> = {
     'dashboard.tabScenarios': 'Scenarios',
     'dashboard.tabPerformance': 'Performance',
     'dashboard.tabRisk': 'Risk',
-    'dashboard.tabPair': 'Compare Assets',
+    'dashboard.tabPair': 'Compare',
     'dashboard.pairCompareTitle': 'Head-To-Head Asset Comparison',
     'dashboard.pairCompareDesc':
       'Pick any two holdings to compare return, daily average P&L, value and portfolio weight',
@@ -559,7 +559,7 @@ export const translations: Record<Language, Dict> = {
     'dashboard.tabScenarios': 'Senaryolar',
     'dashboard.tabPerformance': 'Performans',
     'dashboard.tabRisk': 'Risk',
-    'dashboard.tabPair': 'Varlık Karşılaştır',
+    'dashboard.tabPair': 'Karşılaştır',
     'dashboard.pairCompareTitle': 'İki Varlık Finans Karşılaştırması',
     'dashboard.pairCompareDesc':
       'İstediğiniz iki varlığı seçerek getiri, günlük ortalama kar/zarar, değer ve portföy ağırlığını karşılaştırın',

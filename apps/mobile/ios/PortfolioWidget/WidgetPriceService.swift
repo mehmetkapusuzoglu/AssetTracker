@@ -46,12 +46,14 @@ enum WidgetPriceService {
     }
 
     let previousTotal = WidgetSharedStore.readTotalValueTry()
+    let previousGain = WidgetSharedStore.readTotalGainTry()
 
     do {
       let rates = try await fetchExchangeRates()
       let prices = try await fetchBulkPrices(assets: assets)
       let totalTry = computeTotalTry(assets: assets, prices: prices, rates: rates)
       let changeTry = totalTry - previousTotal
+      let totalGainTry = previousGain + changeTry
       let locale = snapshot.locale
       let now = Date()
       let iso = ISO8601DateFormatter().string(from: now)
@@ -60,11 +62,17 @@ enum WidgetPriceService {
         changeTry,
         formatted: formatTry(abs(changeTry), locale: locale)
       )
+      let formattedGain = formatSignedChange(
+        totalGainTry,
+        formatted: formatTry(abs(totalGainTry), locale: locale)
+      )
       let formattedUpdated = formatTimestamp(now, locale: locale)
 
       WidgetSharedStore.saveRefreshResult(
         totalTry: totalTry,
         totalFormatted: formattedTotal,
+        totalGainTry: totalGainTry,
+        totalGainFormatted: formattedGain,
         changeTry: changeTry,
         changeFormatted: formattedChange,
         lastUpdated: iso,

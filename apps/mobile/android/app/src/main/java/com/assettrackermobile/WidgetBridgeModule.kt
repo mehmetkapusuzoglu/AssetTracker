@@ -20,6 +20,12 @@ class WidgetBridgeModule(private val reactContext: ReactApplicationContext) :
               WidgetDataStore.KEY_TOTAL_VALUE_TRY to snapshot.getDouble("totalValueTRY"),
               WidgetDataStore.KEY_TOTAL_VALUE_FORMATTED to
                   snapshot.getString("totalValueFormatted"),
+              WidgetDataStore.KEY_TOTAL_GAIN_TRY to
+                  if (snapshot.hasKey("totalGainTRY")) snapshot.getDouble("totalGainTRY") else 0.0,
+              WidgetDataStore.KEY_TOTAL_GAIN_FORMATTED to
+                  if (snapshot.hasKey("totalGainFormatted"))
+                      snapshot.getString("totalGainFormatted")
+                  else "",
               WidgetDataStore.KEY_DAILY_CHANGE_TRY to snapshot.getDouble("dailyChangeTRY"),
               WidgetDataStore.KEY_DAILY_CHANGE_FORMATTED to
                   snapshot.getString("dailyChangeFormatted"),

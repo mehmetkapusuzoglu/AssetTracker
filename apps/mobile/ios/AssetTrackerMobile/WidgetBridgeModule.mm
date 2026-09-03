@@ -28,6 +28,13 @@ RCT_EXPORT_METHOD(updateSnapshot
   [defaults setDouble:[RCTConvert double:snapshot[@"totalValueTRY"]] forKey:@"totalValueTRY"];
   [defaults setObject:[RCTConvert NSString:snapshot[@"totalValueFormatted"]]
                forKey:@"totalValueFormatted"];
+  if (snapshot[@"totalGainTRY"] != nil) {
+    [defaults setDouble:[RCTConvert double:snapshot[@"totalGainTRY"]] forKey:@"totalGainTRY"];
+  }
+  if (snapshot[@"totalGainFormatted"] != nil) {
+    [defaults setObject:[RCTConvert NSString:snapshot[@"totalGainFormatted"]]
+                 forKey:@"totalGainFormatted"];
+  }
   [defaults setDouble:[RCTConvert double:snapshot[@"dailyChangeTRY"]] forKey:@"dailyChangeTRY"];
   [defaults setObject:[RCTConvert NSString:snapshot[@"dailyChangeFormatted"]]
                forKey:@"dailyChangeFormatted"];

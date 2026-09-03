@@ -3,7 +3,6 @@ package com.assettrackermobile.widget
 import android.app.PendingIntent
 import android.appwidget.AppWidgetManager
 import android.appwidget.AppWidgetProvider
-import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.view.View
@@ -23,13 +22,8 @@ class PortfolioWidgetProvider : AppWidgetProvider() {
     super.onReceive(context, intent)
     if (intent.action == ACTION_REFRESH) {
       val appContext = context.applicationContext
+      // Show loading panel immediately so the tap is visible.
       WidgetDataStore.setRefreshing(appContext, true)
-      val manager = AppWidgetManager.getInstance(appContext)
-      val component = ComponentName(appContext, PortfolioWidgetProvider::class.java)
-      val widgetIds = manager.getAppWidgetIds(component)
-      if (widgetIds.isNotEmpty()) {
-        updateWidgets(appContext, manager, widgetIds)
-      }
 
       val pendingResult = goAsync()
       Thread {
@@ -59,6 +53,15 @@ class PortfolioWidgetProvider : AppWidgetProvider() {
       }
     }
 
+    private fun changeColor(context: Context, value: Float): Int =
+        context.getColor(
+            when {
+              value > 0f -> R.color.widget_gain
+              value < 0f -> R.color.widget_loss
+              else -> R.color.widget_text_secondary
+            },
+        )
+
     private fun buildRemoteViews(context: Context, snapshot: WidgetSnapshot): RemoteViews {
       val views = RemoteViews(context.packageName, R.layout.widget_portfolio)
       val tr = snapshot.locale == "tr"
@@ -72,26 +75,35 @@ class PortfolioWidgetProvider : AppWidgetProvider() {
           context.getString(if (tr) R.string.widget_valuation_tr else R.string.widget_valuation_en),
       )
       views.setTextViewText(
+          R.id.widget_overall_label,
+          context.getString(if (tr) R.string.widget_overall_tr else R.string.widget_overall_en),
+      )
+      views.setTextViewText(
           R.id.widget_daily_label,
           context.getString(if (tr) R.string.widget_daily_tr else R.string.widget_daily_en),
+      )
+      views.setTextViewText(
+          R.id.widget_loading_text,
+          context.getString(if (tr) R.string.widget_loading_tr else R.string.widget_loading_en),
       )
 
       if (snapshot.hasData && snapshot.totalValueFormatted.isNotBlank()) {
         views.setTextViewText(R.id.widget_total_value, snapshot.totalValueFormatted)
         views.setViewVisibility(R.id.widget_total_value, View.VISIBLE)
         views.setViewVisibility(R.id.widget_empty_state, View.GONE)
+        views.setViewVisibility(R.id.widget_overall_row, View.VISIBLE)
         views.setViewVisibility(R.id.widget_meta_row, View.VISIBLE)
+
+        val overallText =
+            snapshot.totalGainFormatted.ifBlank {
+              if (tr) "₺0,00" else "₺0.00"
+            }
+        views.setTextViewText(R.id.widget_overall_change, overallText)
+        views.setTextColor(R.id.widget_overall_change, changeColor(context, snapshot.totalGainTry))
+
         views.setTextViewText(R.id.widget_daily_change, snapshot.dailyChangeFormatted)
-        views.setTextColor(
-            R.id.widget_daily_change,
-            context.getColor(
-                when {
-                  snapshot.dailyChangeTry > 0f -> R.color.widget_gain
-                  snapshot.dailyChangeTry < 0f -> R.color.widget_loss
-                  else -> R.color.widget_text_secondary
-                },
-            ),
-        )
+        views.setTextColor(R.id.widget_daily_change, changeColor(context, snapshot.dailyChangeTry))
+
         if (snapshot.lastUpdatedFormatted.isNotBlank()) {
           val updatedTemplate =
               context.getString(
@@ -106,6 +118,7 @@ class PortfolioWidgetProvider : AppWidgetProvider() {
         }
       } else {
         views.setViewVisibility(R.id.widget_total_value, View.GONE)
+        views.setViewVisibility(R.id.widget_overall_row, View.GONE)
         views.setViewVisibility(R.id.widget_meta_row, View.GONE)
         views.setViewVisibility(R.id.widget_empty_state, View.VISIBLE)
         views.setTextViewText(
@@ -117,10 +130,12 @@ class PortfolioWidgetProvider : AppWidgetProvider() {
       if (snapshot.isRefreshing) {
         views.setViewVisibility(R.id.widget_valuation_button, View.GONE)
         views.setViewVisibility(R.id.widget_refresh_progress, View.VISIBLE)
+        views.setViewVisibility(R.id.widget_loading_panel, View.VISIBLE)
         views.setOnClickPendingIntent(R.id.widget_refresh_container, null)
       } else {
         views.setViewVisibility(R.id.widget_valuation_button, View.VISIBLE)
         views.setViewVisibility(R.id.widget_refresh_progress, View.GONE)
+        views.setViewVisibility(R.id.widget_loading_panel, View.GONE)
 
         val refreshIntent =
             Intent(context, PortfolioWidgetProvider::class.java).apply {

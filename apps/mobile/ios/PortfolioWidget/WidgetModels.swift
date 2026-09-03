@@ -10,6 +10,8 @@ struct WidgetAsset: Codable {
 
 struct WidgetSnapshotData {
   let totalValueFormatted: String
+  let totalGainFormatted: String
+  let totalGainTry: Double
   let dailyChangeFormatted: String
   let dailyChangeTry: Double
   let lastUpdatedFormatted: String
@@ -19,6 +21,8 @@ struct WidgetSnapshotData {
 
   static let empty = WidgetSnapshotData(
     totalValueFormatted: "",
+    totalGainFormatted: "",
+    totalGainTry: 0,
     dailyChangeFormatted: "",
     dailyChangeTry: 0,
     lastUpdatedFormatted: "",
@@ -33,6 +37,8 @@ struct WidgetSnapshotData {
     }
     return WidgetSnapshotData(
       totalValueFormatted: defaults.string(forKey: "totalValueFormatted") ?? "",
+      totalGainFormatted: defaults.string(forKey: "totalGainFormatted") ?? "",
+      totalGainTry: defaults.double(forKey: "totalGainTRY"),
       dailyChangeFormatted: defaults.string(forKey: "dailyChangeFormatted") ?? "",
       dailyChangeTry: defaults.double(forKey: "dailyChangeTRY"),
       lastUpdatedFormatted: defaults.string(forKey: "lastUpdatedFormatted") ?? "",
@@ -63,6 +69,10 @@ enum WidgetSharedStore {
     defaults()?.double(forKey: "totalValueTRY") ?? 0
   }
 
+  static func readTotalGainTry() -> Double {
+    defaults()?.double(forKey: "totalGainTRY") ?? 0
+  }
+
   static func setRefreshing(_ refreshing: Bool) {
     defaults()?.set(refreshing, forKey: "isRefreshing")
     defaults()?.synchronize()
@@ -71,6 +81,8 @@ enum WidgetSharedStore {
   static func saveRefreshResult(
     totalTry: Double,
     totalFormatted: String,
+    totalGainTry: Double,
+    totalGainFormatted: String,
     changeTry: Double,
     changeFormatted: String,
     lastUpdated: String,
@@ -79,6 +91,8 @@ enum WidgetSharedStore {
     guard let defaults = defaults() else { return }
     defaults.set(totalTry, forKey: "totalValueTRY")
     defaults.set(totalFormatted, forKey: "totalValueFormatted")
+    defaults.set(totalGainTry, forKey: "totalGainTRY")
+    defaults.set(totalGainFormatted, forKey: "totalGainFormatted")
     defaults.set(changeTry, forKey: "dailyChangeTRY")
     defaults.set(changeFormatted, forKey: "dailyChangeFormatted")
     defaults.set(lastUpdated, forKey: "lastUpdated")

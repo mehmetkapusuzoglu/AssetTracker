@@ -5,12 +5,13 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.SharedPreferences
 import org.json.JSONArray
-import org.json.JSONObject
 
 object WidgetDataStore {
   const val PREFS_NAME = "asset_tracker_widget"
   const val KEY_TOTAL_VALUE_TRY = "totalValueTRY"
   const val KEY_TOTAL_VALUE_FORMATTED = "totalValueFormatted"
+  const val KEY_TOTAL_GAIN_TRY = "totalGainTRY"
+  const val KEY_TOTAL_GAIN_FORMATTED = "totalGainFormatted"
   const val KEY_DAILY_CHANGE_TRY = "dailyChangeTRY"
   const val KEY_DAILY_CHANGE_FORMATTED = "dailyChangeFormatted"
   const val KEY_LAST_UPDATED = "lastUpdated"
@@ -34,6 +35,14 @@ object WidgetDataStore {
           snapshot[KEY_TOTAL_VALUE_FORMATTED] as? String ?: "",
       )
       putFloat(
+          KEY_TOTAL_GAIN_TRY,
+          (snapshot[KEY_TOTAL_GAIN_TRY] as? Double)?.toFloat() ?: 0f,
+      )
+      putString(
+          KEY_TOTAL_GAIN_FORMATTED,
+          snapshot[KEY_TOTAL_GAIN_FORMATTED] as? String ?: "",
+      )
+      putFloat(
           KEY_DAILY_CHANGE_TRY,
           (snapshot[KEY_DAILY_CHANGE_TRY] as? Double)?.toFloat() ?: 0f,
       )
@@ -51,7 +60,7 @@ object WidgetDataStore {
       putString(KEY_ASSETS_JSON, snapshot[KEY_ASSETS_JSON] as? String ?: "[]")
       apply()
     }
-    PortfolioWidgetProvider.requestUpdate(context)
+    requestUpdate(context)
   }
 
   fun saveSnapshotOnly(context: Context, snapshot: Map<String, Any?>) {
@@ -66,6 +75,18 @@ object WidgetDataStore {
         putString(
             KEY_TOTAL_VALUE_FORMATTED,
             snapshot[KEY_TOTAL_VALUE_FORMATTED] as? String ?: "",
+        )
+      }
+      if (snapshot.containsKey(KEY_TOTAL_GAIN_TRY)) {
+        putFloat(
+            KEY_TOTAL_GAIN_TRY,
+            (snapshot[KEY_TOTAL_GAIN_TRY] as? Double)?.toFloat() ?: 0f,
+        )
+      }
+      if (snapshot.containsKey(KEY_TOTAL_GAIN_FORMATTED)) {
+        putString(
+            KEY_TOTAL_GAIN_FORMATTED,
+            snapshot[KEY_TOTAL_GAIN_FORMATTED] as? String ?: "",
         )
       }
       if (snapshot.containsKey(KEY_DAILY_CHANGE_TRY)) {
@@ -94,18 +115,20 @@ object WidgetDataStore {
       }
       apply()
     }
-    PortfolioWidgetProvider.requestUpdate(context)
+    requestUpdate(context)
   }
 
   fun setRefreshing(context: Context, refreshing: Boolean) {
     prefs(context).edit().putBoolean(KEY_IS_REFRESHING, refreshing).apply()
-    PortfolioWidgetProvider.requestUpdate(context)
+    requestUpdate(context)
   }
 
   fun read(context: Context): WidgetSnapshot {
     val stored = prefs(context)
     return WidgetSnapshot(
         totalValueFormatted = stored.getString(KEY_TOTAL_VALUE_FORMATTED, "") ?: "",
+        totalGainFormatted = stored.getString(KEY_TOTAL_GAIN_FORMATTED, "") ?: "",
+        totalGainTry = stored.getFloat(KEY_TOTAL_GAIN_TRY, 0f),
         dailyChangeFormatted = stored.getString(KEY_DAILY_CHANGE_FORMATTED, "") ?: "",
         dailyChangeTry = stored.getFloat(KEY_DAILY_CHANGE_TRY, 0f),
         lastUpdatedFormatted = stored.getString(KEY_LAST_UPDATED_FORMATTED, "") ?: "",
@@ -117,6 +140,9 @@ object WidgetDataStore {
 
   fun readTotalValueTry(context: Context): Double =
       prefs(context).getFloat(KEY_TOTAL_VALUE_TRY, 0f).toDouble()
+
+  fun readTotalGainTry(context: Context): Double =
+      prefs(context).getFloat(KEY_TOTAL_GAIN_TRY, 0f).toDouble()
 
   fun readAssets(context: Context): List<WidgetAssetRecord> {
     val json = prefs(context).getString(KEY_ASSETS_JSON, "[]") ?: "[]"
@@ -152,6 +178,8 @@ object WidgetDataStore {
 
 data class WidgetSnapshot(
     val totalValueFormatted: String,
+    val totalGainFormatted: String,
+    val totalGainTry: Float,
     val dailyChangeFormatted: String,
     val dailyChangeTry: Float,
     val lastUpdatedFormatted: String,

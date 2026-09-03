@@ -54,6 +54,10 @@ export function WidgetSync() {
         return;
       }
       const totalValueFormatted = formatDisplay(totals.totalValue, 'TRY');
+      const totalGainFormatted = formatSignedChange(
+        totals.totalGain,
+        formatDisplay(totals.totalGain, 'TRY'),
+      );
       const dailyChangeFormatted = formatSignedChange(
         dateChanges.daily.change,
         formatDisplay(dateChanges.daily.change, 'TRY'),
@@ -61,6 +65,8 @@ export function WidgetSync() {
       await updateWidgetSnapshot({
         totalValueTRY: totals.totalValue,
         totalValueFormatted,
+        totalGainTRY: totals.totalGain,
+        totalGainFormatted,
         dailyChangeTRY: dateChanges.daily.change,
         dailyChangeFormatted,
         lastUpdated,
@@ -70,7 +76,14 @@ export function WidgetSync() {
         assetsJson: buildWidgetAssetsJson(assets),
       });
     },
-    [assets, dateChanges.daily.change, formatDisplay, language, totals.totalValue],
+    [
+      assets,
+      dateChanges.daily.change,
+      formatDisplay,
+      language,
+      totals.totalGain,
+      totals.totalValue,
+    ],
   );
 
   useEffect(() => {

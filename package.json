@@ -33,7 +33,8 @@
   "packageManager": "pnpm@8.15.0",
   "pnpm": {
     "overrides": {
-      "jose": "4.15.9"
+      "jose": "4.15.9",
+      "react": "18.3.1"
     }
   }
 }
