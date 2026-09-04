@@ -46,6 +46,20 @@ RCT_EXPORT_METHOD(updateSnapshot
   if (snapshot[@"assetsJson"] != nil) {
     [defaults setObject:[RCTConvert NSString:snapshot[@"assetsJson"]] forKey:@"assetsJson"];
   }
+  if (snapshot[@"remainingValuations"] != nil) {
+    [defaults setInteger:[RCTConvert NSInteger:snapshot[@"remainingValuations"]]
+                  forKey:@"remainingValuations"];
+  }
+  if (snapshot[@"valuationLimit"] != nil) {
+    [defaults setInteger:[RCTConvert NSInteger:snapshot[@"valuationLimit"]]
+                  forKey:@"valuationLimit"];
+  }
+  if (snapshot[@"valuationDayKey"] != nil) {
+    [defaults setObject:[RCTConvert NSString:snapshot[@"valuationDayKey"]]
+                 forKey:@"valuationDayKey"];
+  }
+  // Clear transient quota banner when the app pushes a fresh snapshot.
+  [defaults removeObjectForKey:@"quotaBlockedMessage"];
   [defaults synchronize];
 
   Class reloader = NSClassFromString(@"WidgetReloader");
@@ -57,6 +71,23 @@ RCT_EXPORT_METHOD(updateSnapshot
   }
 
   resolve(nil);
+}
+
+RCT_EXPORT_METHOD(drainPendingQuotaConsumes
+                  : (RCTPromiseResolveBlock)resolve rejecter
+                  : (RCTPromiseRejectBlock)reject)
+{
+  NSUserDefaults *defaults = [[NSUserDefaults alloc] initWithSuiteName:kAppGroupId];
+  if (defaults == nil) {
+    resolve(@(0));
+    return;
+  }
+  NSInteger pending = [defaults integerForKey:@"pendingQuotaConsumes"];
+  if (pending > 0) {
+    [defaults setInteger:0 forKey:@"pendingQuotaConsumes"];
+    [defaults synchronize];
+  }
+  resolve(@(MAX(0, pending)));
 }
 
 @end

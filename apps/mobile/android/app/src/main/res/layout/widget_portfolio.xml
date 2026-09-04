@@ -128,11 +128,17 @@
                 android:textStyle="bold" />
         </LinearLayout>
 
+        <Space
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1" />
+
         <TextView
             android:id="@+id/widget_last_updated"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="2dp"
+            android:gravity="center_horizontal"
+            android:textAlignment="center"
             android:textColor="@color/widget_text_tertiary"
             android:textSize="11sp" />
     </LinearLayout>
@@ -150,6 +156,7 @@
         android:visibility="gone">
 
         <ProgressBar
+            android:id="@+id/widget_loading_spinner"
             android:layout_width="28dp"
             android:layout_height="28dp"
             android:indeterminateTint="@color/widget_accent" />

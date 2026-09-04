@@ -50,7 +50,7 @@ type AuthContextValue = {
   signOut: () => Promise<void>;
   deleteAccount: () => Promise<void>;
   refreshProfile: () => Promise<void>;
-  markPriceRefreshed: () => Promise<void>;
+  markPriceRefreshed: (count?: number) => Promise<void>;
   getIdToken: () => Promise<string | null>;
 };
 
@@ -309,32 +309,38 @@ export function AuthProvider({children}: {children: React.ReactNode}) {
     if (apiProfile) setProfile(apiProfile.profile);
   }, [user]);
 
-  const markPriceRefreshed = useCallback(async () => {
-    if (!user || !isFirebaseConfigured()) return;
-    const now = new Date().toISOString();
-    const sameDay = isSameCalendarDay(profile?.lastPriceRefreshAt);
-    const nextCount = sameDay ? (profile?.priceRefreshCount ?? 0) + 1 : 1;
-    try {
-      await updateDoc(doc(getFirebaseDb(), USERS_COLLECTION, user.uid), {
-        lastPriceRefreshAt: now,
-        priceRefreshCount: nextCount,
-        updatedAt: serverTimestamp(),
-      });
-      setProfile(prev =>
-        prev
-          ? {...prev, lastPriceRefreshAt: now, priceRefreshCount: nextCount}
-          : prev,
-      );
-    } catch {
-      const token = await user.getIdToken();
-      await upsertProfileViaApi(token, {
-        displayName: user.displayName || '',
-        lastPriceRefreshAt: now,
-        priceRefreshCount: nextCount,
-      });
-      await refreshProfile();
-    }
-  }, [user, profile, refreshProfile]);
+  const markPriceRefreshed = useCallback(
+    async (count = 1) => {
+      if (!user || !isFirebaseConfigured()) return;
+      const increment = Math.max(1, Math.floor(count));
+      const now = new Date().toISOString();
+      const sameDay = isSameCalendarDay(profile?.lastPriceRefreshAt);
+      const nextCount = sameDay
+        ? (profile?.priceRefreshCount ?? 0) + increment
+        : increment;
+      try {
+        await updateDoc(doc(getFirebaseDb(), USERS_COLLECTION, user.uid), {
+          lastPriceRefreshAt: now,
+          priceRefreshCount: nextCount,
+          updatedAt: serverTimestamp(),
+        });
+        setProfile(prev =>
+          prev
+            ? {...prev, lastPriceRefreshAt: now, priceRefreshCount: nextCount}
+            : prev,
+        );
+      } catch {
+        const token = await user.getIdToken();
+        await upsertProfileViaApi(token, {
+          displayName: user.displayName || '',
+          lastPriceRefreshAt: now,
+          priceRefreshCount: nextCount,
+        });
+        await refreshProfile();
+      }
+    },
+    [user, profile, refreshProfile],
+  );
 
   const value = useMemo<AuthContextValue>(() => {
     const role = profile?.role;

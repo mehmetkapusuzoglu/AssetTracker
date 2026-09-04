@@ -88,6 +88,9 @@ type PortfolioContextValue = {
   canAddAsset: boolean;
   maxAssets: number;
   remainingValuations: number;
+  dailyValuationLimit: number;
+  /** Apply membership quota for refreshes performed by the home-screen widget. */
+  applyWidgetQuotaConsumes: (count: number) => Promise<void>;
 };
 
 const PortfolioContext = createContext<PortfolioContextValue | undefined>(
@@ -487,6 +490,24 @@ export function PortfolioProvider({children}: {children: React.ReactNode}) {
     return JSON.stringify(buildPortfolioExport(assets), null, 2);
   }, [assets]);
 
+  const applyWidgetQuotaConsumes = useCallback(
+    async (count: number) => {
+      const n = Math.max(0, Math.floor(count));
+      if (n <= 0) {
+        return;
+      }
+      if (user) {
+        await markPriceRefreshed(n);
+      } else {
+        const key = new Date().toISOString();
+        setGuestRefreshKey(key);
+        await AsyncStorage.setItem(STORAGE_KEYS.guestPriceRefresh, key);
+      }
+      await markValuationDoneToday();
+    },
+    [user, markPriceRefreshed],
+  );
+
   const value = useMemo<PortfolioContextValue>(
     () => ({
       assets,
@@ -513,6 +534,8 @@ export function PortfolioProvider({children}: {children: React.ReactNode}) {
       canAddAsset: assets.length < maxAssets,
       maxAssets,
       remainingValuations,
+      dailyValuationLimit: dailyLimit,
+      applyWidgetQuotaConsumes,
     }),
     [
       assets,
@@ -538,6 +561,8 @@ export function PortfolioProvider({children}: {children: React.ReactNode}) {
       convertFromTry,
       maxAssets,
       remainingValuations,
+      dailyLimit,
+      applyWidgetQuotaConsumes,
     ],
   );
 

@@ -22,6 +22,14 @@ class PortfolioWidgetProvider : AppWidgetProvider() {
     super.onReceive(context, intent)
     if (intent.action == ACTION_REFRESH) {
       val appContext = context.applicationContext
+      val snapshot = WidgetDataStore.read(appContext)
+      if (!WidgetDataStore.hasValuationRemaining(appContext)) {
+        val message = WidgetDataStore.quotaExhaustedMessage(snapshot.locale)
+        WidgetDataStore.setQuotaBlocked(appContext, message)
+        android.widget.Toast.makeText(appContext, message, android.widget.Toast.LENGTH_LONG).show()
+        return
+      }
+
       // Show loading panel immediately so the tap is visible.
       WidgetDataStore.setRefreshing(appContext, true)
 
@@ -84,7 +92,11 @@ class PortfolioWidgetProvider : AppWidgetProvider() {
       )
       views.setTextViewText(
           R.id.widget_loading_text,
-          context.getString(if (tr) R.string.widget_loading_tr else R.string.widget_loading_en),
+          when {
+            snapshot.quotaBlockedMessage.isNotBlank() -> snapshot.quotaBlockedMessage
+            tr -> context.getString(R.string.widget_loading_tr)
+            else -> context.getString(R.string.widget_loading_en)
+          },
       )
 
       if (snapshot.hasData && snapshot.totalValueFormatted.isNotBlank()) {
@@ -127,14 +139,22 @@ class PortfolioWidgetProvider : AppWidgetProvider() {
         )
       }
 
-      if (snapshot.isRefreshing) {
+      if (snapshot.isRefreshing || snapshot.quotaBlockedMessage.isNotBlank()) {
         views.setViewVisibility(R.id.widget_valuation_button, View.GONE)
-        views.setViewVisibility(R.id.widget_refresh_progress, View.VISIBLE)
+        views.setViewVisibility(
+            R.id.widget_refresh_progress,
+            if (snapshot.isRefreshing) View.VISIBLE else View.GONE,
+        )
+        views.setViewVisibility(
+            R.id.widget_loading_spinner,
+            if (snapshot.isRefreshing) View.VISIBLE else View.GONE,
+        )
         views.setViewVisibility(R.id.widget_loading_panel, View.VISIBLE)
         views.setOnClickPendingIntent(R.id.widget_refresh_container, null)
       } else {
         views.setViewVisibility(R.id.widget_valuation_button, View.VISIBLE)
         views.setViewVisibility(R.id.widget_refresh_progress, View.GONE)
+        views.setViewVisibility(R.id.widget_loading_spinner, View.GONE)
         views.setViewVisibility(R.id.widget_loading_panel, View.GONE)
 
         val refreshIntent =

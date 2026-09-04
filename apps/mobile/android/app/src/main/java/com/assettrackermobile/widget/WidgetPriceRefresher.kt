@@ -30,6 +30,12 @@ object WidgetPriceRefresher {
       return
     }
 
+    if (!WidgetDataStore.hasValuationRemaining(context)) {
+      val message = WidgetDataStore.quotaExhaustedMessage(snapshot.locale)
+      WidgetDataStore.setQuotaBlocked(context, message)
+      return
+    }
+
     val assets = WidgetDataStore.readAssets(context)
     if (assets.isEmpty()) {
       WidgetDataStore.setRefreshing(context, false)
@@ -69,6 +75,8 @@ object WidgetPriceRefresher {
               WidgetDataStore.KEY_HAS_DATA to true,
           ),
       )
+      WidgetDataStore.consumeOneValuation(context)
+      WidgetDataStore.clearQuotaBlocked(context)
     } finally {
       WidgetDataStore.setRefreshing(context, false)
     }

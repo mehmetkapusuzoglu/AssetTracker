@@ -5,6 +5,10 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.SharedPreferences
 import org.json.JSONArray
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import java.util.TimeZone
 
 object WidgetDataStore {
   const val PREFS_NAME = "asset_tracker_widget"
@@ -20,15 +24,29 @@ object WidgetDataStore {
   const val KEY_HAS_DATA = "hasData"
   const val KEY_ASSETS_JSON = "assetsJson"
   const val KEY_IS_REFRESHING = "isRefreshing"
+  const val KEY_REMAINING_VALUATIONS = "remainingValuations"
+  const val KEY_VALUATION_LIMIT = "valuationLimit"
+  const val KEY_VALUATION_DAY_KEY = "valuationDayKey"
+  const val KEY_PENDING_QUOTA_CONSUMES = "pendingQuotaConsumes"
+  const val KEY_QUOTA_BLOCKED_MESSAGE = "quotaBlockedMessage"
+  const val KEY_QUOTA_BLOCKED_AT = "quotaBlockedAt"
 
   private fun prefs(context: Context): SharedPreferences =
       context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+
+  fun localDayKey(date: Date = Date()): String {
+    val formatter = SimpleDateFormat("yyyy-MM-dd", Locale.US)
+    formatter.timeZone = TimeZone.getDefault()
+    return formatter.format(date)
+  }
 
   fun save(context: Context, snapshot: Map<String, Any?>) {
     prefs(context).edit().apply {
       putFloat(
           KEY_TOTAL_VALUE_TRY,
-          (snapshot[KEY_TOTAL_VALUE_TRY] as? Double)?.toFloat() ?: 0f,
+          (snapshot[KEY_TOTAL_VALUE_TRY] as? Double)?.toFloat()
+              ?: (snapshot[KEY_TOTAL_VALUE_TRY] as? Number)?.toFloat()
+              ?: 0f,
       )
       putString(
           KEY_TOTAL_VALUE_FORMATTED,
@@ -36,7 +54,9 @@ object WidgetDataStore {
       )
       putFloat(
           KEY_TOTAL_GAIN_TRY,
-          (snapshot[KEY_TOTAL_GAIN_TRY] as? Double)?.toFloat() ?: 0f,
+          (snapshot[KEY_TOTAL_GAIN_TRY] as? Double)?.toFloat()
+              ?: (snapshot[KEY_TOTAL_GAIN_TRY] as? Number)?.toFloat()
+              ?: 0f,
       )
       putString(
           KEY_TOTAL_GAIN_FORMATTED,
@@ -44,7 +64,9 @@ object WidgetDataStore {
       )
       putFloat(
           KEY_DAILY_CHANGE_TRY,
-          (snapshot[KEY_DAILY_CHANGE_TRY] as? Double)?.toFloat() ?: 0f,
+          (snapshot[KEY_DAILY_CHANGE_TRY] as? Double)?.toFloat()
+              ?: (snapshot[KEY_DAILY_CHANGE_TRY] as? Number)?.toFloat()
+              ?: 0f,
       )
       putString(
           KEY_DAILY_CHANGE_FORMATTED,
@@ -58,6 +80,26 @@ object WidgetDataStore {
       putString(KEY_LOCALE, snapshot[KEY_LOCALE] as? String ?: "tr")
       putBoolean(KEY_HAS_DATA, snapshot[KEY_HAS_DATA] as? Boolean ?: false)
       putString(KEY_ASSETS_JSON, snapshot[KEY_ASSETS_JSON] as? String ?: "[]")
+      if (snapshot.containsKey(KEY_REMAINING_VALUATIONS)) {
+        putInt(
+            KEY_REMAINING_VALUATIONS,
+            (snapshot[KEY_REMAINING_VALUATIONS] as? Number)?.toInt() ?: 0,
+        )
+      }
+      if (snapshot.containsKey(KEY_VALUATION_LIMIT)) {
+        putInt(
+            KEY_VALUATION_LIMIT,
+            (snapshot[KEY_VALUATION_LIMIT] as? Number)?.toInt() ?: 0,
+        )
+      }
+      if (snapshot.containsKey(KEY_VALUATION_DAY_KEY)) {
+        putString(
+            KEY_VALUATION_DAY_KEY,
+            snapshot[KEY_VALUATION_DAY_KEY] as? String ?: "",
+        )
+      }
+      remove(KEY_QUOTA_BLOCKED_MESSAGE)
+      remove(KEY_QUOTA_BLOCKED_AT)
       apply()
     }
     requestUpdate(context)
@@ -68,7 +110,9 @@ object WidgetDataStore {
       if (snapshot.containsKey(KEY_TOTAL_VALUE_TRY)) {
         putFloat(
             KEY_TOTAL_VALUE_TRY,
-            (snapshot[KEY_TOTAL_VALUE_TRY] as? Double)?.toFloat() ?: 0f,
+            (snapshot[KEY_TOTAL_VALUE_TRY] as? Double)?.toFloat()
+                ?: (snapshot[KEY_TOTAL_VALUE_TRY] as? Number)?.toFloat()
+                ?: 0f,
         )
       }
       if (snapshot.containsKey(KEY_TOTAL_VALUE_FORMATTED)) {
@@ -80,7 +124,9 @@ object WidgetDataStore {
       if (snapshot.containsKey(KEY_TOTAL_GAIN_TRY)) {
         putFloat(
             KEY_TOTAL_GAIN_TRY,
-            (snapshot[KEY_TOTAL_GAIN_TRY] as? Double)?.toFloat() ?: 0f,
+            (snapshot[KEY_TOTAL_GAIN_TRY] as? Double)?.toFloat()
+                ?: (snapshot[KEY_TOTAL_GAIN_TRY] as? Number)?.toFloat()
+                ?: 0f,
         )
       }
       if (snapshot.containsKey(KEY_TOTAL_GAIN_FORMATTED)) {
@@ -92,7 +138,9 @@ object WidgetDataStore {
       if (snapshot.containsKey(KEY_DAILY_CHANGE_TRY)) {
         putFloat(
             KEY_DAILY_CHANGE_TRY,
-            (snapshot[KEY_DAILY_CHANGE_TRY] as? Double)?.toFloat() ?: 0f,
+            (snapshot[KEY_DAILY_CHANGE_TRY] as? Double)?.toFloat()
+                ?: (snapshot[KEY_DAILY_CHANGE_TRY] as? Number)?.toFloat()
+                ?: 0f,
         )
       }
       if (snapshot.containsKey(KEY_DAILY_CHANGE_FORMATTED)) {
@@ -123,8 +171,96 @@ object WidgetDataStore {
     requestUpdate(context)
   }
 
+  fun remainingValuationsToday(context: Context): Int {
+    val stored = prefs(context)
+    val limit = stored.getInt(KEY_VALUATION_LIMIT, 0)
+    if (limit < 0) {
+      return -1
+    }
+    val dayKey = stored.getString(KEY_VALUATION_DAY_KEY, "") ?: ""
+    val today = localDayKey()
+    if (dayKey != today) {
+      return maxOf(0, limit)
+    }
+    return maxOf(0, stored.getInt(KEY_REMAINING_VALUATIONS, 0))
+  }
+
+  fun hasValuationRemaining(context: Context): Boolean {
+    val remaining = remainingValuationsToday(context)
+    return remaining < 0 || remaining > 0
+  }
+
+  fun quotaExhaustedMessage(locale: String): String =
+      if (locale == "tr") {
+        "Bugünkü yenileme hakkınız bitti. Yarın tekrar deneyin."
+      } else {
+        "Daily valuation limit reached. Available again tomorrow."
+      }
+
+  fun setQuotaBlocked(context: Context, message: String) {
+    prefs(context)
+        .edit()
+        .putString(KEY_QUOTA_BLOCKED_MESSAGE, message)
+        .putLong(KEY_QUOTA_BLOCKED_AT, System.currentTimeMillis())
+        .putBoolean(KEY_IS_REFRESHING, false)
+        .apply()
+    requestUpdate(context)
+  }
+
+  fun clearQuotaBlocked(context: Context) {
+    prefs(context)
+        .edit()
+        .remove(KEY_QUOTA_BLOCKED_MESSAGE)
+        .remove(KEY_QUOTA_BLOCKED_AT)
+        .apply()
+    requestUpdate(context)
+  }
+
+  fun consumeOneValuation(context: Context) {
+    val stored = prefs(context)
+    val limit = stored.getInt(KEY_VALUATION_LIMIT, 0)
+    val pending = stored.getInt(KEY_PENDING_QUOTA_CONSUMES, 0) + 1
+    if (limit < 0) {
+      stored.edit().putInt(KEY_PENDING_QUOTA_CONSUMES, pending).apply()
+      return
+    }
+    val today = localDayKey()
+    val dayKey = stored.getString(KEY_VALUATION_DAY_KEY, "") ?: ""
+    var remaining =
+        if (dayKey != today) {
+          maxOf(0, limit)
+        } else {
+          maxOf(0, stored.getInt(KEY_REMAINING_VALUATIONS, 0))
+        }
+    remaining = maxOf(0, remaining - 1)
+    stored
+        .edit()
+        .putString(KEY_VALUATION_DAY_KEY, today)
+        .putInt(KEY_REMAINING_VALUATIONS, remaining)
+        .putInt(KEY_PENDING_QUOTA_CONSUMES, pending)
+        .apply()
+  }
+
+  fun drainPendingQuotaConsumes(context: Context): Int {
+    val stored = prefs(context)
+    val pending = maxOf(0, stored.getInt(KEY_PENDING_QUOTA_CONSUMES, 0))
+    if (pending > 0) {
+      stored.edit().putInt(KEY_PENDING_QUOTA_CONSUMES, 0).apply()
+    }
+    return pending
+  }
+
   fun read(context: Context): WidgetSnapshot {
     val stored = prefs(context)
+    val blockedAt = stored.getLong(KEY_QUOTA_BLOCKED_AT, 0L)
+    var quotaMessage = stored.getString(KEY_QUOTA_BLOCKED_MESSAGE, "") ?: ""
+    if (quotaMessage.isNotBlank() && blockedAt > 0L) {
+      val ageMs = System.currentTimeMillis() - blockedAt
+      if (ageMs >= 8_000L) {
+        clearQuotaBlocked(context)
+        quotaMessage = ""
+      }
+    }
     return WidgetSnapshot(
         totalValueFormatted = stored.getString(KEY_TOTAL_VALUE_FORMATTED, "") ?: "",
         totalGainFormatted = stored.getString(KEY_TOTAL_GAIN_FORMATTED, "") ?: "",
@@ -135,6 +271,7 @@ object WidgetDataStore {
         locale = stored.getString(KEY_LOCALE, "tr") ?: "tr",
         hasData = stored.getBoolean(KEY_HAS_DATA, false),
         isRefreshing = stored.getBoolean(KEY_IS_REFRESHING, false),
+        quotaBlockedMessage = quotaMessage,
     )
   }
 
@@ -186,6 +323,7 @@ data class WidgetSnapshot(
     val locale: String,
     val hasData: Boolean,
     val isRefreshing: Boolean,
+    val quotaBlockedMessage: String = "",
 )
 
 data class WidgetAssetRecord(

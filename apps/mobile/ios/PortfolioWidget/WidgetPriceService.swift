@@ -1,5 +1,4 @@
 import Foundation
-import WidgetKit
 
 enum WidgetPriceService {
   private static let apiPrimary = "https://www.assettracker.com.tr"
@@ -35,14 +34,22 @@ enum WidgetPriceService {
 
   static func refresh() async {
     let snapshot = WidgetSnapshotData.load()
-    guard snapshot.hasData else { return }
+    guard snapshot.hasData else {
+      WidgetSharedStore.endRefresh()
+      return
+    }
+
+    guard WidgetSharedStore.hasValuationRemaining() else {
+      let message = WidgetSharedStore.quotaExhaustedMessage(locale: snapshot.locale)
+      WidgetSharedStore.endRefresh()
+      WidgetSharedStore.setQuotaBlockedMessage(message)
+      return
+    }
 
     let assets = WidgetSharedStore.readAssets()
-    guard !assets.isEmpty else { return }
-
-    WidgetSharedStore.setRefreshing(true)
-    await MainActor.run {
-      WidgetCenter.shared.reloadAllTimelines()
+    guard !assets.isEmpty else {
+      WidgetSharedStore.endRefresh()
+      return
     }
 
     let previousTotal = WidgetSharedStore.readTotalValueTry()
@@ -68,6 +75,7 @@ enum WidgetPriceService {
       )
       let formattedUpdated = formatTimestamp(now, locale: locale)
 
+      // Clears isRefreshing atomically with the new snapshot.
       WidgetSharedStore.saveRefreshResult(
         totalTry: totalTry,
         totalFormatted: formattedTotal,
@@ -78,13 +86,11 @@ enum WidgetPriceService {
         lastUpdated: iso,
         lastUpdatedFormatted: formattedUpdated
       )
+      WidgetSharedStore.consumeOneValuation()
+      WidgetSharedStore.clearQuotaBlockedMessage()
     } catch {
-      // Keep previous snapshot on failure.
-    }
-
-    WidgetSharedStore.setRefreshing(false)
-    await MainActor.run {
-      WidgetCenter.shared.reloadAllTimelines()
+      // Keep previous snapshot on failure, but always leave loading state.
+      WidgetSharedStore.endRefresh()
     }
   }
 

@@ -1,9 +1,11 @@
 import {useCallback, useEffect, useRef} from 'react';
-import {Linking} from 'react-native';
+import {AppState, Linking} from 'react-native';
 import {usePortfolio} from '@/store/PortfolioProvider';
 import {useI18n} from '@/store/I18nProvider';
 import {
   buildWidgetAssetsJson,
+  drainPendingQuotaConsumes,
+  encodeValuationQuota,
   isWidgetRefreshDeepLink,
   updateWidgetSnapshot,
   widgetBridgeSupported,
@@ -44,9 +46,13 @@ export function WidgetSync() {
     dateChanges,
     refreshPrices,
     formatDisplay,
+    remainingValuations,
+    dailyValuationLimit,
+    applyWidgetQuotaConsumes,
   } = usePortfolio();
   const {language} = useI18n();
   const autoRefreshRunning = useRef(false);
+  const drainingQuota = useRef(false);
 
   const pushSnapshot = useCallback(
     async (lastUpdated = new Date().toISOString()) => {
@@ -62,6 +68,10 @@ export function WidgetSync() {
         dateChanges.daily.change,
         formatDisplay(dateChanges.daily.change, 'TRY'),
       );
+      const quota = encodeValuationQuota(
+        remainingValuations,
+        dailyValuationLimit,
+      );
       await updateWidgetSnapshot({
         totalValueTRY: totals.totalValue,
         totalValueFormatted,
@@ -74,24 +84,52 @@ export function WidgetSync() {
         locale: language,
         hasData: assets.length > 0,
         assetsJson: buildWidgetAssetsJson(assets),
+        ...quota,
       });
     },
     [
       assets,
+      dailyValuationLimit,
       dateChanges.daily.change,
       formatDisplay,
       language,
+      remainingValuations,
       totals.totalGain,
       totals.totalValue,
     ],
   );
 
+  const reconcileWidgetQuota = useCallback(async () => {
+    if (!widgetBridgeSupported || drainingQuota.current || loading) {
+      return;
+    }
+    drainingQuota.current = true;
+    try {
+      const pending = await drainPendingQuotaConsumes();
+      if (pending > 0) {
+        await applyWidgetQuotaConsumes(pending);
+      }
+      await pushSnapshot();
+    } finally {
+      drainingQuota.current = false;
+    }
+  }, [applyWidgetQuotaConsumes, loading, pushSnapshot]);
+
   useEffect(() => {
     if (loading) {
       return;
     }
-    void pushSnapshot();
-  }, [loading, pushSnapshot]);
+    void reconcileWidgetQuota();
+  }, [loading, reconcileWidgetQuota]);
+
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', state => {
+      if (state === 'active') {
+        void reconcileWidgetQuota();
+      }
+    });
+    return () => sub.remove();
+  }, [reconcileWidgetQuota]);
 
   const runAutoRefresh = useCallback(async () => {
     if (autoRefreshRunning.current || refreshing) {

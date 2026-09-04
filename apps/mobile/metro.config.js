@@ -3,7 +3,10 @@ const path = require('path');
 
 const projectRoot = __dirname;
 const monorepoRoot = path.resolve(projectRoot, '../..');
-const singletonReact = path.resolve(monorepoRoot, 'node_modules/react');
+// pnpm does not always hoist react to the repo root; resolve from this app.
+const singletonReact = path.dirname(
+  require.resolve('react/package.json', {paths: [projectRoot]}),
+);
 
 /**
  * Metro configuration for pnpm monorepo
@@ -33,7 +36,7 @@ const config = {
       ) {
         return {
           type: 'sourceFile',
-          filePath: require.resolve(moduleName, {paths: [monorepoRoot]}),
+          filePath: require.resolve(moduleName, {paths: [projectRoot]}),
         };
       }
       return context.resolveRequest(context, moduleName, platform);

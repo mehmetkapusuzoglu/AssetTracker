@@ -19,7 +19,9 @@ private struct WidgetCopy {
   let daily: String
   let updated: String
   let loading: String
+  let refresh: String
   let empty: String
+  let quotaExhausted: String
 
   static func forLocale(_ locale: String) -> WidgetCopy {
     if locale == "tr" {
@@ -30,7 +32,9 @@ private struct WidgetCopy {
         daily: "Bugün",
         updated: "Güncellendi %@",
         loading: "Güncelleniyor…",
-        empty: "Portföyünüzü senkronize etmek için uygulamayı açın"
+        refresh: "Yenile",
+        empty: "Portföyünüzü senkronize etmek için uygulamayı açın",
+        quotaExhausted: "Bugünkü yenileme hakkınız bitti"
       )
     }
     return WidgetCopy(
@@ -40,7 +44,9 @@ private struct WidgetCopy {
       daily: "Today",
       updated: "Updated %@",
       loading: "Updating…",
-      empty: "Open the app to sync your portfolio"
+      refresh: "Refresh",
+      empty: "Open the app to sync your portfolio",
+      quotaExhausted: "Daily valuation limit reached"
     )
   }
 }
@@ -51,6 +57,9 @@ struct PortfolioWidgetEntry: TimelineEntry {
 }
 
 struct PortfolioWidgetProvider: TimelineProvider {
+  /// Prevents overlapping network fetches when WidgetKit re-enters getTimeline.
+  private static var isFetchInFlight = false
+
   func placeholder(in context: Context) -> PortfolioWidgetEntry {
     PortfolioWidgetEntry(date: Date(), snapshot: WidgetSnapshotData.empty)
   }
@@ -60,8 +69,66 @@ struct PortfolioWidgetProvider: TimelineProvider {
   }
 
   func getTimeline(in context: Context, completion: @escaping (Timeline<PortfolioWidgetEntry>) -> Void) {
-    let entry = PortfolioWidgetEntry(date: Date(), snapshot: WidgetSnapshotData.load())
-    let next = Calendar.current.date(byAdding: .minute, value: 30, to: Date()) ?? Date().addingTimeInterval(1800)
+    var snapshot = WidgetSnapshotData.load()
+
+    // Auto-clear quota banner after a short display window.
+    if !snapshot.quotaBlockedMessage.isEmpty, !snapshot.isRefreshing {
+      let age = WidgetSharedStore.quotaBlockedAge()
+      if age >= 8 {
+        WidgetSharedStore.clearQuotaBlockedMessage()
+        snapshot = WidgetSnapshotData.load()
+      } else {
+        let entry = PortfolioWidgetEntry(date: Date(), snapshot: snapshot)
+        let clearAt = Date().addingTimeInterval(max(0.5, 8 - age))
+        completion(Timeline(entries: [entry], policy: .after(clearAt)))
+        return
+      }
+    }
+
+    if snapshot.isRefreshing {
+      if snapshot.refreshTimedOut {
+        WidgetSharedStore.endRefresh()
+        Self.isFetchInFlight = false
+        snapshot = WidgetSnapshotData.load()
+      } else if snapshot.refreshPhase == .pending {
+        // Pass 1 — paint loading immediately, then ask for a quick follow-up timeline
+        // that will keep the extension alive while the network request runs.
+        WidgetSharedStore.markRefreshRunning()
+        let entry = PortfolioWidgetEntry(date: Date(), snapshot: snapshot)
+        completion(Timeline(entries: [entry], policy: .after(Date().addingTimeInterval(0.4))))
+        return
+      } else if Self.isFetchInFlight {
+        // Another getTimeline is already awaiting the network; keep loading visible.
+        let entry = PortfolioWidgetEntry(date: Date(), snapshot: snapshot)
+        completion(Timeline(entries: [entry], policy: .after(Date().addingTimeInterval(1.5))))
+        return
+      } else {
+        // Pass 2 — do not call completion until refresh finishes so the process
+        // is not suspended mid-request (which left loading stuck previously).
+        Self.isFetchInFlight = true
+        Task {
+          await WidgetPriceService.refresh()
+          Self.isFetchInFlight = false
+          let done = WidgetSnapshotData.load()
+          // If something left the flag set, force-clear so the UI cannot stick.
+          if done.isRefreshing {
+            WidgetSharedStore.endRefresh()
+          }
+          let finalSnapshot = WidgetSnapshotData.load()
+          let entry = PortfolioWidgetEntry(date: Date(), snapshot: finalSnapshot)
+          let next =
+            Calendar.current.date(byAdding: .minute, value: 30, to: Date())
+            ?? Date().addingTimeInterval(1800)
+          completion(Timeline(entries: [entry], policy: .after(next)))
+        }
+        return
+      }
+    }
+
+    let entry = PortfolioWidgetEntry(date: Date(), snapshot: snapshot)
+    let next =
+      Calendar.current.date(byAdding: .minute, value: 30, to: Date())
+      ?? Date().addingTimeInterval(1800)
     completion(Timeline(entries: [entry], policy: .after(next)))
   }
 }
@@ -98,18 +165,45 @@ struct PortfolioWidgetEntryView: View {
         }
 
         Spacer(minLength: 0)
+
+        if entry.snapshot.hasData, !entry.snapshot.lastUpdatedFormatted.isEmpty {
+          Text(String(format: copy.updated, entry.snapshot.lastUpdatedFormatted))
+            .font(.caption2)
+            .foregroundStyle(WidgetColors.textTertiary)
+            .lineLimit(1)
+            .frame(maxWidth: .infinity, alignment: .center)
+            .multilineTextAlignment(.center)
+        }
       }
 
       if entry.snapshot.isRefreshing {
-        Color(red: 6 / 255, green: 16 / 255, blue: 24 / 255).opacity(0.8)
+        Color(red: 6 / 255, green: 16 / 255, blue: 24 / 255).opacity(0.82)
         VStack(spacing: 8) {
-          ProgressView()
-            .controlSize(.regular)
-            .tint(WidgetColors.accent)
+          // Home Screen widgets are static snapshots — ProgressView does not spin.
+          ZStack {
+            Circle()
+              .stroke(WidgetColors.accent.opacity(0.25), lineWidth: 3)
+              .frame(width: 28, height: 28)
+            Circle()
+              .trim(from: 0.08, to: 0.72)
+              .stroke(WidgetColors.accent, style: StrokeStyle(lineWidth: 3, lineCap: .round))
+              .frame(width: 28, height: 28)
+              .rotationEffect(.degrees(-80))
+            Image(systemName: "arrow.clockwise")
+              .font(.system(size: 11, weight: .bold))
+              .foregroundStyle(WidgetColors.accent)
+          }
           Text(copy.loading)
             .font(.caption.weight(.bold))
             .foregroundStyle(WidgetColors.textPrimary)
         }
+      } else if !entry.snapshot.quotaBlockedMessage.isEmpty {
+        Color(red: 6 / 255, green: 16 / 255, blue: 24 / 255).opacity(0.82)
+        Text(entry.snapshot.quotaBlockedMessage)
+          .font(.caption.weight(.semibold))
+          .foregroundStyle(WidgetColors.textPrimary)
+          .multilineTextAlignment(.center)
+          .padding(.horizontal, 10)
       }
     }
     .padding(.horizontal, 8)
@@ -129,44 +223,40 @@ struct PortfolioWidgetEntryView: View {
     }
   }
 
+  private var isCompact: Bool { family == .systemSmall }
+
   private var dataContent: some View {
     VStack(alignment: .leading, spacing: 0) {
       Text(entry.snapshot.totalValueFormatted)
-        .font(family == .systemSmall ? .title2.bold() : .title.bold())
+        .font(isCompact ? .title3.bold() : .title.bold())
         .foregroundStyle(WidgetColors.textPrimary)
         .lineLimit(1)
-        .minimumScaleFactor(0.65)
-        .padding(.top, 10)
+        .minimumScaleFactor(0.55)
+        .padding(.top, isCompact ? 6 : 10)
 
-      if family != .systemSmall {
-        HStack(spacing: 4) {
-          Text(copy.overall)
-            .font(.caption)
-            .foregroundStyle(WidgetColors.textSecondary)
-          Text(entry.snapshot.totalGainFormatted.isEmpty ? "₺0,00" : entry.snapshot.totalGainFormatted)
-            .font(.caption.weight(.bold))
-            .foregroundStyle(overallColor)
-        }
-        .padding(.top, 6)
-
-        HStack(spacing: 4) {
-          Text(copy.daily)
-            .font(.caption)
-            .foregroundStyle(WidgetColors.textSecondary)
-          Text(entry.snapshot.dailyChangeFormatted)
-            .font(.caption.weight(.bold))
-            .foregroundStyle(dailyColor)
-        }
-        .padding(.top, 2)
-      }
-
-      if !entry.snapshot.lastUpdatedFormatted.isEmpty {
-        Text(String(format: copy.updated, entry.snapshot.lastUpdatedFormatted))
-          .font(.caption2)
-          .foregroundStyle(WidgetColors.textTertiary)
+      HStack(spacing: 4) {
+        Text(copy.overall)
+          .font(isCompact ? .caption2 : .caption)
+          .foregroundStyle(WidgetColors.textSecondary)
+        Text(entry.snapshot.totalGainFormatted.isEmpty ? "₺0,00" : entry.snapshot.totalGainFormatted)
+          .font((isCompact ? Font.caption2 : Font.caption).weight(.bold))
+          .foregroundStyle(overallColor)
           .lineLimit(1)
-          .padding(.top, 2)
+          .minimumScaleFactor(0.7)
       }
+      .padding(.top, isCompact ? 4 : 6)
+
+      HStack(spacing: 4) {
+        Text(copy.daily)
+          .font(isCompact ? .caption2 : .caption)
+          .foregroundStyle(WidgetColors.textSecondary)
+        Text(entry.snapshot.dailyChangeFormatted)
+          .font((isCompact ? Font.caption2 : Font.caption).weight(.bold))
+          .foregroundStyle(dailyColor)
+          .lineLimit(1)
+          .minimumScaleFactor(0.7)
+      }
+      .padding(.top, 2)
     }
   }
 
@@ -181,21 +271,22 @@ struct PortfolioWidgetEntryView: View {
   @ViewBuilder
   private var refreshButton: some View {
     if entry.snapshot.isRefreshing {
-      ProgressView()
-        .controlSize(.small)
-        .tint(WidgetColors.accent)
+      Image(systemName: "arrow.clockwise")
+        .font(.system(size: 14, weight: .semibold))
+        .foregroundStyle(WidgetColors.accent.opacity(0.55))
         .frame(width: 32, height: 32)
     } else if #available(iOS 17.0, *) {
       Button(intent: RefreshPortfolioIntent()) {
         refreshIcon
       }
       .buttonStyle(.plain)
-      .accessibilityLabel(copy.valuation)
+      .invalidatableContent()
+      .accessibilityLabel(copy.refresh)
     } else {
       Link(destination: URL(string: "assettracker://refresh-prices")!) {
         refreshIcon
       }
-      .accessibilityLabel(copy.valuation)
+      .accessibilityLabel(copy.refresh)
     }
   }
 
