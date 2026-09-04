@@ -1,0 +1,132 @@
+# Mobile release pipeline — lint, type-check, and build artifacts.
+# Upload to TestFlight / Play Console requires signing secrets (see apps/mobile/fastlane/MANUAL_SETUP.md).
+
+name: Mobile Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      skip_android_build:
+        description: "Skip Android AAB build"
+        type: boolean
+        default: false
+
+concurrency:
+  group: mobile-release-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  quality:
+    name: Lint & type-check
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 8
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: ESLint
+        run: pnpm --filter @asset-tracker/mobile lint
+
+      - name: TypeScript
+        run: pnpm --filter @asset-tracker/mobile type-check
+
+  android-release:
+    name: Android release AAB
+    needs: quality
+    if: ${{ github.event_name != 'workflow_dispatch' || !inputs.skip_android_build }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 8
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: pnpm
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Bundle release AAB
+        working-directory: apps/mobile/android
+        run: ./gradlew bundleRelease --no-daemon
+        env:
+          # Release build uses debug keystore until production signing is configured.
+          # See apps/mobile/fastlane/MANUAL_SETUP.md for release keystore + CI secrets.
+          GRADLE_OPTS: -Dorg.gradle.jvmargs=-Xmx4g
+
+      - name: Upload AAB artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-release-aab
+          path: apps/mobile/android/app/build/outputs/bundle/release/*.aab
+          retention-days: 30
+
+  ios-build:
+    name: iOS build (optional)
+    needs: quality
+    runs-on: macos-14
+    # iOS App Store upload requires Apple codesigning + Match or ASC API key.
+    # This job validates that the Xcode project resolves; full signed IPA needs secrets.
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 8
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: pnpm
+
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: "3.2"
+          bundler-cache: true
+          working-directory: apps/mobile
+
+      - name: Install JS dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Install CocoaPods
+        working-directory: apps/mobile/ios
+        run: bundle exec pod install
+
+      - name: Build iOS (unsigned, simulator SDK)
+        working-directory: apps/mobile/ios
+        run: |
+          xcodebuild \
+            -workspace AssetTrackerMobile.xcworkspace \
+            -scheme AssetTrackerMobile \
+            -configuration Release \
+            -sdk iphonesimulator \
+            -destination 'generic/platform=iOS Simulator' \
+            CODE_SIGNING_ALLOWED=NO \
+            build
+
+      # To produce a signed IPA and upload to TestFlight from CI:
+      # 1. Add MATCH_* and APP_STORE_CONNECT_API_KEY_* secrets
+      # 2. Run: cd apps/mobile && bundle exec fastlane ios beta
