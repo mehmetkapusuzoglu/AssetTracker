@@ -18,12 +18,17 @@ export default function PlansPage() {
   const [pendingPlanId, setPendingPlanId] = useState<MembershipPlanId | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
-  const featureKeys = (id: MembershipPlanId) =>
-    [
+  const featureKeys = (id: MembershipPlanId) => {
+    const keys = [
       `plans.${id}.f1`,
       `plans.${id}.f2`,
       `plans.${id}.f3`,
     ] as const;
+    if (id === 'premium') {
+      return [...keys, `plans.${id}.f4` as const];
+    }
+    return [...keys];
+  };
 
   const planName = (id: MembershipPlanId) => t(`plans.${id}.name`);
 

@@ -134,7 +134,12 @@ export function PlansScreen() {
                   {t(`plans.${plan.id}.tagline`)}
                 </Text>
                 <View style={styles.features}>
-                  {(['f1', 'f2', 'f3'] as const).map(feature => (
+                  {(
+                    (plan.id === 'premium'
+                      ? (['f1', 'f2', 'f3', 'f4'] as const)
+                      : (['f1', 'f2', 'f3'] as const)
+                    )
+                  ).map(feature => (
                     <EmphasizedText
                       key={feature}
                       style={[styles.feature, {color: colors.textSecondary}]}

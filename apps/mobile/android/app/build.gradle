@@ -89,14 +89,7 @@ android {
         versionCode 1
         versionName "1.0"
 
-        // Windows MAX_PATH: SDK CMake 3.22 ships Ninja 1.10 which rejects >260 char
-        // object paths from New Arch codegen. Use Ninja 1.12+ from C:\at-build.
-        externalNativeBuild {
-            cmake {
-                arguments "-DCMAKE_MAKE_PROGRAM=C:\\at-build\\ninja.exe",
-                        "-DCMAKE_OBJECT_PATH_MAX=1024"
-            }
-        }
+        // Windows MAX_PATH: configured globally in android/build.gradle (Ninja 1.11+).
     }
     signingConfigs {
         debug {

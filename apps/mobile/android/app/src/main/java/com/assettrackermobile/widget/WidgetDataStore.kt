@@ -207,13 +207,15 @@ object WidgetDataStore {
     requestUpdate(context)
   }
 
-  fun clearQuotaBlocked(context: Context) {
+  fun clearQuotaBlocked(context: Context, refreshWidgets: Boolean = true) {
     prefs(context)
         .edit()
         .remove(KEY_QUOTA_BLOCKED_MESSAGE)
         .remove(KEY_QUOTA_BLOCKED_AT)
         .apply()
-    requestUpdate(context)
+    if (refreshWidgets) {
+      requestUpdate(context)
+    }
   }
 
   fun consumeOneValuation(context: Context) {
@@ -257,7 +259,7 @@ object WidgetDataStore {
     if (quotaMessage.isNotBlank() && blockedAt > 0L) {
       val ageMs = System.currentTimeMillis() - blockedAt
       if (ageMs >= 8_000L) {
-        clearQuotaBlocked(context)
+        clearQuotaBlocked(context, refreshWidgets = false)
         quotaMessage = ""
       }
     }

@@ -114,6 +114,8 @@ const translations: Translations = {
     'plans.premium.f1': 'Track up to 100 assets',
     'plans.premium.f2': '20 valuations per day',
     'plans.premium.f3': 'Optional cross-platform database sync',
+    'plans.premium.f4':
+      'Scheduled portfolio valuation reminders with local notifications',
 
     // Admin
     'admin.usersTitle': 'User management',
@@ -498,6 +500,8 @@ const translations: Translations = {
     'plans.premium.f1': '100 varlığa kadar takip',
     'plans.premium.f2': 'Günde 20 kez varlık değerlemesi',
     'plans.premium.f3': 'İsteğe bağlı platform bağımsız veri tabanı senkronizasyonu',
+    'plans.premium.f4':
+      'Zamanlanmış portföy değerleme hatırlatmaları (yerel bildirim)',
 
     // Admin
     'admin.usersTitle': 'Kullanıcı yönetimi',

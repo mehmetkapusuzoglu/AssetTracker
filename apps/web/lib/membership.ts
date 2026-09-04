@@ -96,3 +96,12 @@ export function normalizeMemberRole(role?: string | null): Exclude<UserRole, 'ad
   if (role === 'userEssentials' || role === 'userPremium') return role;
   return 'user';
 }
+
+/** Scheduled valuation reminders — Premium & Admin only. */
+export function canUseScheduledValuationReminder(
+  role?: string | null,
+  options?: { isAdmin?: boolean }
+): boolean {
+  if (options?.isAdmin || role === 'admin') return true;
+  return role === 'userPremium';
+}

@@ -1,9 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<ripple xmlns:android="http://schemas.android.com/apk/res/android"
-    android:color="@color/widget_accent_muted">
-    <item>
-        <shape android:shape="oval">
-            <solid android:color="@android:color/transparent" />
-        </shape>
-    </item>
-</ripple>
+<!-- RemoteViews/widget backgrounds must stay framework-safe (no ripple). -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+    android:shape="oval">
+    <solid android:color="@color/widget_accent_muted" />
+</shape>

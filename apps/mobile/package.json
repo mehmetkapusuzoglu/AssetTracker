@@ -4,6 +4,9 @@
   "private": true,
   "scripts": {
     "android": "react-native run-android",
+    "android:setup-windows": "powershell -ExecutionPolicy Bypass -File ./scripts/windows/setup-android-build.ps1",
+    "android:release": "powershell -ExecutionPolicy Bypass -File ./scripts/windows/build-release-apk.ps1",
+    "android:release:clean": "powershell -ExecutionPolicy Bypass -File ./scripts/windows/build-release-apk.ps1 -CleanNative",
     "ios": "react-native run-ios",
     "start": "react-native start",
     "lint": "eslint .",
@@ -21,6 +24,7 @@
     "@react-navigation/bottom-tabs": "^6.6.1",
     "@react-navigation/native": "^6.1.18",
     "@react-navigation/native-stack": "^6.11.0",
+    "@babel/runtime": "^7.25.0",
     "@tanstack/react-query": "^5.17.0",
     "axios": "^1.6.2",
     "firebase": "^11.1.0",
@@ -36,7 +40,6 @@
   "devDependencies": {
     "@babel/core": "^7.25.2",
     "@babel/preset-env": "^7.25.3",
-    "@babel/runtime": "^7.25.0",
     "@react-native-community/cli": "15.0.1",
     "@react-native-community/cli-platform-android": "15.0.1",
     "@react-native-community/cli-platform-ios": "15.0.1",

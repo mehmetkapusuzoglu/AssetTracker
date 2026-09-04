@@ -31,6 +31,39 @@ pnpm --filter @asset-tracker/mobile start
 pnpm --filter @asset-tracker/mobile android
 ```
 
+### Windows release APK (MAX_PATH)
+
+pnpm’s nested `node_modules` paths plus React Native New Architecture can exceed Windows’ 260-character limit. **Run setup once** before the first release build:
+
+```powershell
+pnpm --filter @asset-tracker/mobile android:setup-windows
+```
+
+This script:
+- installs Ninja 1.12+ under `android/tools/`
+- patches Android SDK CMake’s `ninja.exe` (Gradle always uses the SDK copy)
+- creates `C:\at-rn` junction to shorten `react-native` paths for native modules
+
+Enable **Windows Long Paths** once (Admin PowerShell, then reboot):
+
+```powershell
+New-ItemProperty -Path 'HKLM:\SYSTEM\CurrentControlSet\Control\FileSystem' -Name 'LongPathsEnabled' -Value 1 -PropertyType DWORD -Force
+```
+
+Build release APK:
+
+```powershell
+pnpm --filter @asset-tracker/mobile android:release
+```
+
+If a previous failed native build left stale CMake caches:
+
+```powershell
+pnpm --filter @asset-tracker/mobile android:release:clean
+```
+
+APK output: `apps/mobile/android/app/build/outputs/apk/release/app-release.apk`.
+
 ## Structure
 
 ```

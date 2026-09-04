@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getAdminAuth, getAdminDb, USERS_COLLECTION } from '@/lib/firebase/admin';
-import type { UserProfile, UserRole, UserStatus } from '@/lib/firebase/types';
+import type { UserProfile, UserRole, UserStatus, ValuationReminderProfile } from '@/lib/firebase/types';
 import { isMemberRole, normalizeMemberRole } from '@/lib/membership';
 import { getMembershipNotifyTo, isSmtpConfigured, sendMail } from '@/lib/mail';
 import { buildNewRegistrationAdminEmail } from '@/lib/mail-templates';
@@ -21,8 +21,28 @@ function toIso(value: unknown): string | undefined {
   return undefined;
 }
 
+function serializeReminder(
+  raw: unknown,
+): ValuationReminderProfile | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const r = raw as Record<string, unknown>;
+  return {
+    enabled: Boolean(r.enabled),
+    hour: Number.isFinite(Number(r.hour)) ? Math.min(23, Math.max(0, Number(r.hour))) : 10,
+    minute: Number.isFinite(Number(r.minute))
+      ? Math.min(59, Math.max(0, Number(r.minute)))
+      : 0,
+    frequency: r.frequency === 'weekly' ? 'weekly' : 'daily',
+    weekday: Number.isFinite(Number(r.weekday))
+      ? Math.min(6, Math.max(0, Number(r.weekday)))
+      : 1,
+    timezone: typeof r.timezone === 'string' ? r.timezone : undefined,
+  };
+}
+
 function serialize(uid: string, data: Record<string, unknown>): UserProfile {
   const count = data.priceRefreshCount;
+  const pending = data.pendingValuationNotification;
   return {
     uid,
     email: String(data.email || ''),
@@ -38,6 +58,29 @@ function serialize(uid: string, data: Record<string, unknown>): UserProfile {
         : count == null
           ? null
           : Number(count) || null,
+    valuationReminder: serializeReminder(data.valuationReminder),
+    lastValuationTotalTRY:
+      typeof data.lastValuationTotalTRY === 'number' &&
+      Number.isFinite(data.lastValuationTotalTRY)
+        ? data.lastValuationTotalTRY
+        : null,
+    lastValuationAt: toIso(data.lastValuationAt) || null,
+    pendingValuationNotification:
+      pending && typeof pending === 'object'
+        ? {
+            title: String((pending as Record<string, unknown>).title || ''),
+            body: String((pending as Record<string, unknown>).body || ''),
+            createdAt: toIso((pending as Record<string, unknown>).createdAt),
+            currentValue:
+              typeof (pending as Record<string, unknown>).currentValue === 'number'
+                ? ((pending as Record<string, unknown>).currentValue as number)
+                : undefined,
+            change:
+              typeof (pending as Record<string, unknown>).change === 'number'
+                ? ((pending as Record<string, unknown>).change as number)
+                : undefined,
+          }
+        : null,
   };
 }
 
@@ -98,6 +141,11 @@ export async function POST(req: NextRequest) {
       typeof body?.priceRefreshCount === 'number' && Number.isFinite(body.priceRefreshCount)
         ? body.priceRefreshCount
         : undefined;
+    const valuationReminderRaw =
+      body?.valuationReminder && typeof body.valuationReminder === 'object'
+        ? serializeReminder(body.valuationReminder)
+        : undefined;
+    const clearPendingNotification = body?.clearPendingValuationNotification === true;
     const requestedRole =
       typeof body?.role === 'string' && isMemberRole(body.role)
         ? normalizeMemberRole(body.role)
@@ -117,6 +165,7 @@ export async function POST(req: NextRequest) {
         status: isAdminClaim ? 'approved' : 'pending',
         lastPriceRefreshAt: lastPriceRefreshAt || null,
         priceRefreshCount: priceRefreshCount ?? null,
+        ...(valuationReminderRaw ? {valuationReminder: valuationReminderRaw} : {}),
         createdAt: now,
         updatedAt: now,
       };
@@ -174,6 +223,12 @@ export async function POST(req: NextRequest) {
     }
     if (priceRefreshCount !== undefined) {
       patch.priceRefreshCount = priceRefreshCount;
+    }
+    if (valuationReminderRaw) {
+      patch.valuationReminder = valuationReminderRaw;
+    }
+    if (clearPendingNotification) {
+      patch.pendingValuationNotification = null;
     }
     await ref.set(patch, { merge: true });
     const updated = (await ref.get()).data() as Record<string, unknown>;

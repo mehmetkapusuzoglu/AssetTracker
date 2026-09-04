@@ -15,7 +15,11 @@ class PortfolioWidgetProvider : AppWidgetProvider() {
       appWidgetManager: AppWidgetManager,
       appWidgetIds: IntArray,
   ) {
-    updateWidgets(context, appWidgetManager, appWidgetIds)
+    try {
+      updateWidgets(context, appWidgetManager, appWidgetIds)
+    } catch (error: Exception) {
+      android.util.Log.e(TAG, "onUpdate failed", error)
+    }
   }
 
   override fun onReceive(context: Context, intent: Intent) {
@@ -30,7 +34,6 @@ class PortfolioWidgetProvider : AppWidgetProvider() {
         return
       }
 
-      // Show loading panel immediately so the tap is visible.
       WidgetDataStore.setRefreshing(appContext, true)
 
       val pendingResult = goAsync()
@@ -45,6 +48,7 @@ class PortfolioWidgetProvider : AppWidgetProvider() {
   }
 
   companion object {
+    private const val TAG = "PortfolioWidget"
     const val ACTION_REFRESH = "com.assettrackermobile.widget.ACTION_REFRESH"
 
     fun updateWidgets(
@@ -54,10 +58,14 @@ class PortfolioWidgetProvider : AppWidgetProvider() {
     ) {
       val snapshot = WidgetDataStore.read(context)
       for (widgetId in appWidgetIds) {
-        appWidgetManager.updateAppWidget(
-            widgetId,
-            buildRemoteViews(context, snapshot),
-        )
+        try {
+          appWidgetManager.updateAppWidget(
+              widgetId,
+              buildRemoteViews(context, snapshot),
+          )
+        } catch (error: Exception) {
+          android.util.Log.e(TAG, "updateAppWidget failed for id=$widgetId", error)
+        }
       }
     }
 
@@ -73,6 +81,7 @@ class PortfolioWidgetProvider : AppWidgetProvider() {
     private fun buildRemoteViews(context: Context, snapshot: WidgetSnapshot): RemoteViews {
       val views = RemoteViews(context.packageName, R.layout.widget_portfolio)
       val tr = snapshot.locale == "tr"
+      val busy = snapshot.isRefreshing || snapshot.quotaBlockedMessage.isNotBlank()
 
       views.setTextViewText(
           R.id.widget_title,
@@ -103,8 +112,11 @@ class PortfolioWidgetProvider : AppWidgetProvider() {
         views.setTextViewText(R.id.widget_total_value, snapshot.totalValueFormatted)
         views.setViewVisibility(R.id.widget_total_value, View.VISIBLE)
         views.setViewVisibility(R.id.widget_empty_state, View.GONE)
-        views.setViewVisibility(R.id.widget_overall_row, View.VISIBLE)
-        views.setViewVisibility(R.id.widget_meta_row, View.VISIBLE)
+        views.setViewVisibility(R.id.widget_stats_row, if (busy) View.GONE else View.VISIBLE)
+        views.setViewVisibility(R.id.widget_overall_label, View.VISIBLE)
+        views.setViewVisibility(R.id.widget_overall_change, View.VISIBLE)
+        views.setViewVisibility(R.id.widget_daily_label, View.VISIBLE)
+        views.setViewVisibility(R.id.widget_daily_change, View.VISIBLE)
 
         val overallText =
             snapshot.totalGainFormatted.ifBlank {
@@ -115,61 +127,47 @@ class PortfolioWidgetProvider : AppWidgetProvider() {
 
         views.setTextViewText(R.id.widget_daily_change, snapshot.dailyChangeFormatted)
         views.setTextColor(R.id.widget_daily_change, changeColor(context, snapshot.dailyChangeTry))
-
-        if (snapshot.lastUpdatedFormatted.isNotBlank()) {
-          val updatedTemplate =
-              context.getString(
-                  if (tr) R.string.widget_updated_tr else R.string.widget_updated_en,
-              )
-          views.setTextViewText(
-              R.id.widget_last_updated,
-              String.format(updatedTemplate, snapshot.lastUpdatedFormatted),
-          )
-        } else {
-          views.setTextViewText(R.id.widget_last_updated, "")
-        }
+        views.setViewVisibility(R.id.widget_last_updated, View.GONE)
       } else {
         views.setViewVisibility(R.id.widget_total_value, View.GONE)
-        views.setViewVisibility(R.id.widget_overall_row, View.GONE)
-        views.setViewVisibility(R.id.widget_meta_row, View.GONE)
-        views.setViewVisibility(R.id.widget_empty_state, View.VISIBLE)
+        views.setViewVisibility(R.id.widget_stats_row, View.GONE)
+        views.setViewVisibility(R.id.widget_overall_label, View.GONE)
+        views.setViewVisibility(R.id.widget_overall_change, View.GONE)
+        views.setViewVisibility(R.id.widget_daily_label, View.GONE)
+        views.setViewVisibility(R.id.widget_daily_change, View.GONE)
+        views.setViewVisibility(R.id.widget_empty_state, if (busy) View.GONE else View.VISIBLE)
         views.setTextViewText(
             R.id.widget_empty_state,
             context.getString(if (tr) R.string.widget_empty_tr else R.string.widget_empty_en),
         )
+        views.setViewVisibility(R.id.widget_last_updated, View.GONE)
       }
 
-      if (snapshot.isRefreshing || snapshot.quotaBlockedMessage.isNotBlank()) {
-        views.setViewVisibility(R.id.widget_valuation_button, View.GONE)
-        views.setViewVisibility(
-            R.id.widget_refresh_progress,
-            if (snapshot.isRefreshing) View.VISIBLE else View.GONE,
-        )
-        views.setViewVisibility(
-            R.id.widget_loading_spinner,
-            if (snapshot.isRefreshing) View.VISIBLE else View.GONE,
-        )
-        views.setViewVisibility(R.id.widget_loading_panel, View.VISIBLE)
-        views.setOnClickPendingIntent(R.id.widget_refresh_container, null)
-      } else {
-        views.setViewVisibility(R.id.widget_valuation_button, View.VISIBLE)
-        views.setViewVisibility(R.id.widget_refresh_progress, View.GONE)
-        views.setViewVisibility(R.id.widget_loading_spinner, View.GONE)
-        views.setViewVisibility(R.id.widget_loading_panel, View.GONE)
+      views.setViewVisibility(
+          R.id.widget_valuation_button,
+          if (busy) View.GONE else View.VISIBLE,
+      )
+      views.setViewVisibility(
+          R.id.widget_refresh_progress,
+          if (snapshot.isRefreshing) View.VISIBLE else View.GONE,
+      )
+      views.setViewVisibility(
+          R.id.widget_loading_text,
+          if (busy) View.VISIBLE else View.GONE,
+      )
 
-        val refreshIntent =
-            Intent(context, PortfolioWidgetProvider::class.java).apply {
-              action = ACTION_REFRESH
-            }
-        val pendingIntent =
-            PendingIntent.getBroadcast(
-                context,
-                0,
-                refreshIntent,
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-            )
-        views.setOnClickPendingIntent(R.id.widget_refresh_container, pendingIntent)
-      }
+      val refreshIntent =
+          Intent(context, PortfolioWidgetProvider::class.java).apply {
+            action = ACTION_REFRESH
+          }
+      val refreshPendingIntent =
+          PendingIntent.getBroadcast(
+              context,
+              0,
+              refreshIntent,
+              PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+          )
+      views.setOnClickPendingIntent(R.id.widget_valuation_button, refreshPendingIntent)
 
       return views
     }

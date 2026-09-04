@@ -18,4 +18,68 @@ buildscript {
     }
 }
 
+def isWindowsHost = System.getProperty("os.name", "").toLowerCase().contains("windows")
+
+// pnpm resolves react-native through paths >260 chars on Windows. setup-android-build.ps1
+// creates C:\at-rn -> .../react-native; gesture-handler and peers read this via safeExtGet.
+if (isWindowsHost) {
+    def shortReactNativeDir = new File("C:/at-rn")
+    if (shortReactNativeDir.exists()) {
+        ext.REACT_NATIVE_NODE_MODULES_DIR = shortReactNativeDir.absolutePath
+    }
+}
+
+// SDK CMake 3.22 ships Ninja 1.10, which rejects paths >260 chars on Windows.
+// AGP injects SDK ninja directly, so setup-android-build.ps1 patches SDK ninja.exe.
+// This block is a fallback when projects honor CMAKE_MAKE_PROGRAM from Gradle args.
+def resolveWindowsNinjaPath = {
+    def candidates = [
+        new File(rootProject.projectDir, "tools/ninja.exe"),
+        new File("C:/at-build/ninja.exe"),
+    ]
+    return candidates.find { it.exists() }
+}
+
+def applyWindowsNativeBuildArgs = { project ->
+    if (!isWindowsHost) {
+        return
+    }
+
+    def ninja = resolveWindowsNinjaPath()
+    if (ninja == null) {
+        logger.warn(
+            "[AssetTracker] Windows MAX_PATH workaround: Ninja 1.11+ not found. " +
+            "Run: pnpm --filter @asset-tracker/mobile android:setup-windows"
+        )
+        return
+    }
+
+    def ninjaArg = "-DCMAKE_MAKE_PROGRAM=${ninja.absolutePath.replace('\\', '/')}"
+    def maxPathArg = "-DCMAKE_OBJECT_PATH_MAX=1024"
+
+    project.android.defaultConfig.externalNativeBuild?.cmake?.with { cmake ->
+        def args = new ArrayList(cmake.arguments ?: [])
+        if (!args.any { it.startsWith("-DCMAKE_MAKE_PROGRAM=") }) {
+            args.add(ninjaArg)
+        }
+        if (!args.any { it.startsWith("-DCMAKE_OBJECT_PATH_MAX=") }) {
+            args.add(maxPathArg)
+        }
+        cmake.arguments args as String[]
+    }
+}
+
+subprojects { subproject ->
+    subproject.plugins.withId("com.android.library") {
+        subproject.afterEvaluate {
+            applyWindowsNativeBuildArgs(subproject)
+        }
+    }
+    subproject.plugins.withId("com.android.application") {
+        subproject.afterEvaluate {
+            applyWindowsNativeBuildArgs(subproject)
+        }
+    }
+}
+
 apply plugin: "com.facebook.react.rootproject"

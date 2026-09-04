@@ -3,6 +3,15 @@
 export type UserRole = 'user' | 'userEssentials' | 'userPremium' | 'admin';
 export type UserStatus = 'pending' | 'approved' | 'rejected';
 
+export type ValuationReminderProfile = {
+  enabled: boolean;
+  hour: number;
+  minute: number;
+  frequency: 'daily' | 'weekly';
+  weekday: number;
+  timezone?: string;
+};
+
 export type UserProfile = {
   uid: string;
   email: string;
@@ -14,6 +23,16 @@ export type UserProfile = {
   lastPriceRefreshAt?: string | null;
   /** Daily valuation count for the calendar day of lastPriceRefreshAt. */
   priceRefreshCount?: number | null;
+  valuationReminder?: ValuationReminderProfile | null;
+  lastValuationTotalTRY?: number | null;
+  lastValuationAt?: string | null;
+  pendingValuationNotification?: {
+    title: string;
+    body: string;
+    createdAt?: string;
+    currentValue?: number;
+    change?: number;
+  } | null;
 };
 
 export const PENDING_MAX_ASSETS = 5;

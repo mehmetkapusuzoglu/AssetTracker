@@ -25,6 +25,15 @@ export async function upsertProfileViaApi(
     role?: UserRole;
     lastPriceRefreshAt?: string;
     priceRefreshCount?: number;
+    valuationReminder?: {
+      enabled: boolean;
+      hour: number;
+      minute: number;
+      frequency: 'daily' | 'weekly';
+      weekday: number;
+      timezone?: string;
+    };
+    clearPendingValuationNotification?: boolean;
   },
 ): Promise<UserProfile | null> {
   try {

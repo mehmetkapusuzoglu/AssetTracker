@@ -96,6 +96,15 @@ export function normalizeMemberRole(
   return 'user';
 }
 
+/** Scheduled valuation reminders (Notifee + server value) — Premium & Admin only. */
+export function canUseScheduledValuationReminder(
+  role?: string | null,
+  options?: {isAdmin?: boolean},
+): boolean {
+  if (options?.isAdmin || role === 'admin') return true;
+  return role === 'userPremium';
+}
+
 export type MembershipVisualKey =
   | MembershipPlanId
   | 'admin'

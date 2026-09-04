@@ -1,9 +1,21 @@
 pluginManagement {
-    // pnpm hoists to monorepo root (apps/mobile/android -> ../../../node_modules)
-    includeBuild("../../../node_modules/@react-native/gradle-plugin")
+    // pnpm uses junctions; Android Studio sync needs the real path (not the link).
+    // Otherwise: "Missing ExternalProject for :"
+    def rnGradlePlugin = file("../../../node_modules/@react-native/gradle-plugin")
+            .toPath()
+            .toRealPath()
+            .toAbsolutePath()
+            .toString()
+    includeBuild(rnGradlePlugin)
 }
 plugins { id("com.facebook.react.settings") }
 extensions.configure(com.facebook.react.ReactSettingsExtension){ ex -> ex.autolinkLibrariesFromCommand() }
 rootProject.name = 'AssetTrackerMobile'
 include ':app'
-includeBuild('../../../node_modules/@react-native/gradle-plugin')
+includeBuild(
+    file("../../../node_modules/@react-native/gradle-plugin")
+            .toPath()
+            .toRealPath()
+            .toAbsolutePath()
+            .toString()
+)

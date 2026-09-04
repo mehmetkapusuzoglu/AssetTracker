@@ -1,14 +1,19 @@
-import React, {useState} from 'react';
+import React, {useCallback, useEffect, useState} from 'react';
 import {
   Linking,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
+  Switch,
   Text,
   TouchableOpacity,
   View,
 } from 'react-native';
 import {SafeAreaView} from 'react-native-safe-area-context';
+import DateTimePicker, {
+  type DateTimePickerEvent,
+} from '@react-native-community/datetimepicker';
 import Icon from 'react-native-vector-icons/Feather';
 import {Button, Card, Screen} from '@/components/ui';
 import {ContactModal} from '@/components/ContactModal';
@@ -21,11 +26,19 @@ import {useI18n} from '@/store/I18nProvider';
 import {useTheme} from '@/store/ThemeProvider';
 import {DISPLAY_CURRENCIES, useCurrency} from '@/store/CurrencyProvider';
 import type {DisplayCurrency, Language, ThemePreference} from '@/types';
-import {membershipVisualFor} from '@/utils/membership';
+import {canUseScheduledValuationReminder, membershipVisualFor} from '@/utils/membership';
 import {useNavigation} from '@react-navigation/native';
 import type {NativeStackNavigationProp} from '@react-navigation/native-stack';
 import type {RootStackParamList} from '@/navigation/types';
 import {LEGAL_URLS} from '@/config';
+import {
+  DEFAULT_VALUATION_REMINDER_PREFS,
+  formatReminderTime,
+  getValuationReminderPrefs,
+  setValuationReminderPrefs,
+  type ReminderFrequency,
+  type ValuationReminderPrefs,
+} from '@/services/valuation-reminder';
 
 function SegmentedControl<T extends string>({
   options,
@@ -88,7 +101,111 @@ export function SettingsScreen() {
     useNavigation<NativeStackNavigationProp<RootStackParamList>>();
   const [contactOpen, setContactOpen] = useState(false);
   const [appearanceOpen, setAppearanceOpen] = useState(false);
+  const [remindersOpen, setRemindersOpen] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  const [reminderPrefs, setReminderPrefs] = useState<ValuationReminderPrefs>(
+    DEFAULT_VALUATION_REMINDER_PREFS,
+  );
+  const [reminderBusy, setReminderBusy] = useState(false);
+  const [showTimePicker, setShowTimePicker] = useState(false);
+  const [draftTime, setDraftTime] = useState<Date | null>(null);
+
+  const canUseReminders = canUseScheduledValuationReminder(profile?.role, {
+    isAdmin,
+  });
+
+  useEffect(() => {
+    let cancelled = false;
+    void getValuationReminderPrefs().then(prefs => {
+      if (!cancelled) setReminderPrefs(prefs);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (canUseReminders) return;
+    let cancelled = false;
+    void (async () => {
+      const prefs = await getValuationReminderPrefs();
+      if (!prefs.enabled || cancelled) return;
+      const next = await setValuationReminderPrefs({enabled: false});
+      if (!cancelled) setReminderPrefs(next);
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [canUseReminders]);
+
+  const persistReminderPrefs = useCallback(
+    async (partial: Partial<ValuationReminderPrefs>) => {
+      if (!canUseReminders) {
+        showToast(t('settings.remindersPremiumOnly'), 'error');
+        return;
+      }
+      setReminderBusy(true);
+      try {
+        const next = await setValuationReminderPrefs(partial);
+        setReminderPrefs(next);
+        if (partial.enabled === true && !next.enabled) {
+          showToast(t('settings.remindersPermissionDenied'), 'error');
+          return;
+        }
+        showToast(t('settings.remindersSaved'), 'success');
+      } catch {
+        showToast(t('settings.remindersPermissionDenied'), 'error');
+      } finally {
+        setReminderBusy(false);
+      }
+    },
+    [canUseReminders, showToast, t],
+  );
+
+  const onToggleReminders = useCallback(
+    (enabled: boolean) => {
+      void persistReminderPrefs({enabled});
+    },
+    [persistReminderPrefs],
+  );
+
+  const openTimePicker = useCallback(() => {
+    const date = new Date();
+    date.setHours(reminderPrefs.hour, reminderPrefs.minute, 0, 0);
+    setDraftTime(date);
+    setShowTimePicker(true);
+  }, [reminderPrefs.hour, reminderPrefs.minute]);
+
+  const onTimeChange = useCallback(
+    (event: DateTimePickerEvent, date?: Date) => {
+      if (Platform.OS === 'android') {
+        setShowTimePicker(false);
+        if (event.type === 'dismissed' || !date) {
+          return;
+        }
+        void persistReminderPrefs({
+          hour: date.getHours(),
+          minute: date.getMinutes(),
+        });
+        return;
+      }
+      if (date) {
+        setDraftTime(date);
+      }
+    },
+    [persistReminderPrefs],
+  );
+
+  const confirmIosTime = useCallback(() => {
+    if (draftTime) {
+      void persistReminderPrefs({
+        hour: draftTime.getHours(),
+        minute: draftTime.getMinutes(),
+      });
+    }
+    setShowTimePicker(false);
+    setDraftTime(null);
+  }, [draftTime, persistReminderPrefs]);
 
   const membershipVisual = membershipVisualFor({
     role: profile?.role,
@@ -234,6 +351,253 @@ export function SettingsScreen() {
                 onChange={setCurrency}
                 labelFor={v => v}
               />
+            </View>
+          ) : null}
+        </Card>
+
+        <Card>
+          <Pressable
+            onPress={() => setRemindersOpen(open => !open)}
+            accessibilityRole="button"
+            accessibilityState={{expanded: remindersOpen}}
+            style={styles.sectionHeader}>
+            <View style={styles.sectionHeaderText}>
+              <Text
+                style={[styles.sectionLabel, {color: colors.textSecondary}]}>
+                {t('settings.reminders')}
+              </Text>
+              {!remindersOpen ? (
+                <Text
+                  numberOfLines={1}
+                  style={[styles.sectionSummary, {color: colors.textTertiary}]}>
+                  {!canUseReminders
+                    ? t('plans.premium.name')
+                    : reminderPrefs.enabled
+                      ? `${t(
+                          reminderPrefs.frequency === 'weekly'
+                            ? 'settings.remindersWeekly'
+                            : 'settings.remindersDaily',
+                        )} · ${formatReminderTime(
+                          reminderPrefs.hour,
+                          reminderPrefs.minute,
+                        )}${
+                          reminderPrefs.frequency === 'weekly'
+                            ? ` · ${t(`settings.weekday.${reminderPrefs.weekday}`)}`
+                            : ''
+                        }`
+                      : t('settings.remindersOff')}
+                </Text>
+              ) : null}
+            </View>
+            <Icon
+              name={remindersOpen ? 'chevron-up' : 'chevron-down'}
+              size={18}
+              color={colors.textTertiary}
+            />
+          </Pressable>
+
+          {remindersOpen ? (
+            <View style={styles.sectionBody}>
+              {!canUseReminders ? (
+                <>
+                  <Text style={[styles.hint, {color: colors.textTertiary}]}>
+                    {t('settings.remindersPremiumOnly')}
+                  </Text>
+                  <Button
+                    label={t('settings.remindersPremiumCta')}
+                    onPress={() => navigation.navigate('Plans')}
+                  />
+                </>
+              ) : (
+                <>
+                  <Text style={[styles.hint, {color: colors.textTertiary}]}>
+                    {t('settings.remindersHint')}
+                  </Text>
+
+                  <View style={styles.switchRow}>
+                    <Text
+                      style={[styles.switchLabel, {color: colors.textPrimary}]}>
+                      {t('settings.remindersEnabled')}
+                    </Text>
+                    <Switch
+                      value={reminderPrefs.enabled}
+                      onValueChange={onToggleReminders}
+                      disabled={reminderBusy}
+                      trackColor={{
+                        false: colors.border,
+                        true: colors.primarySoft,
+                      }}
+                      thumbColor={
+                        reminderPrefs.enabled
+                          ? colors.primary
+                          : colors.textTertiary
+                      }
+                    />
+                  </View>
+
+                  {reminderPrefs.enabled ? (
+                    <>
+                      <View
+                        style={[
+                          styles.divider,
+                          {backgroundColor: colors.border},
+                        ]}
+                      />
+
+                      <Text
+                        style={[styles.label, {color: colors.textSecondary}]}>
+                        {t('settings.remindersFrequency')}
+                      </Text>
+                      <SegmentedControl<ReminderFrequency>
+                        options={['daily', 'weekly']}
+                        value={reminderPrefs.frequency}
+                        onChange={frequency => {
+                          void persistReminderPrefs({frequency});
+                        }}
+                        labelFor={v =>
+                          t(
+                            v === 'weekly'
+                              ? 'settings.remindersWeekly'
+                              : 'settings.remindersDaily',
+                          )
+                        }
+                      />
+
+                      {reminderPrefs.frequency === 'weekly' ? (
+                        <>
+                          <View
+                            style={[
+                              styles.divider,
+                              {backgroundColor: colors.border},
+                            ]}
+                          />
+                          <Text
+                            style={[
+                              styles.label,
+                              {color: colors.textSecondary},
+                            ]}>
+                            {t('settings.remindersWeekday')}
+                          </Text>
+                          <View style={styles.weekdayRow}>
+                            {[0, 1, 2, 3, 4, 5, 6].map(day => {
+                              const active = reminderPrefs.weekday === day;
+                              return (
+                                <TouchableOpacity
+                                  key={day}
+                                  accessibilityRole="button"
+                                  accessibilityState={{selected: active}}
+                                  disabled={reminderBusy}
+                                  onPress={() => {
+                                    void persistReminderPrefs({weekday: day});
+                                  }}
+                                  style={[
+                                    styles.weekdayChip,
+                                    {
+                                      borderColor: active
+                                        ? colors.primary
+                                        : colors.border,
+                                      backgroundColor: active
+                                        ? colors.primary
+                                        : colors.surface,
+                                    },
+                                  ]}>
+                                  <Text
+                                    style={[
+                                      styles.weekdayChipLabel,
+                                      {
+                                        color: active
+                                          ? '#fff'
+                                          : colors.textSecondary,
+                                      },
+                                    ]}>
+                                    {t(`settings.weekday.${day}`)}
+                                  </Text>
+                                </TouchableOpacity>
+                              );
+                            })}
+                          </View>
+                        </>
+                      ) : null}
+
+                      <View
+                        style={[
+                          styles.divider,
+                          {backgroundColor: colors.border},
+                        ]}
+                      />
+
+                      <Text
+                        style={[styles.label, {color: colors.textSecondary}]}>
+                        {t('settings.remindersTime')}
+                      </Text>
+                      <Pressable
+                        accessibilityRole="button"
+                        accessibilityLabel={t('settings.remindersTime')}
+                        disabled={reminderBusy}
+                        onPress={openTimePicker}
+                        style={[
+                          styles.timeButton,
+                          {
+                            backgroundColor: colors.surface,
+                            borderColor: colors.border,
+                          },
+                        ]}>
+                        <Icon name="clock" size={16} color={colors.primary} />
+                        <Text
+                          style={[
+                            styles.timeButtonText,
+                            {color: colors.textPrimary},
+                          ]}>
+                          {formatReminderTime(
+                            reminderPrefs.hour,
+                            reminderPrefs.minute,
+                          )}
+                        </Text>
+                      </Pressable>
+
+                      {showTimePicker ? (
+                        <DateTimePicker
+                          value={
+                            draftTime ??
+                            (() => {
+                              const d = new Date();
+                              d.setHours(
+                                reminderPrefs.hour,
+                                reminderPrefs.minute,
+                                0,
+                                0,
+                              );
+                              return d;
+                            })()
+                          }
+                          mode="time"
+                          is24Hour
+                          display={Platform.OS === 'ios' ? 'spinner' : 'default'}
+                          onChange={onTimeChange}
+                        />
+                      ) : null}
+                      {Platform.OS === 'ios' && showTimePicker ? (
+                        <View style={styles.timeActions}>
+                          <Button
+                            label={t('portfolio.cancel')}
+                            variant="secondary"
+                            style={{flex: 1}}
+                            onPress={() => {
+                              setShowTimePicker(false);
+                              setDraftTime(null);
+                            }}
+                          />
+                          <Button
+                            label={t('settings.remindersTimeConfirm')}
+                            style={{flex: 1}}
+                            onPress={confirmIosTime}
+                          />
+                        </View>
+                      ) : null}
+                    </>
+                  ) : null}
+                </>
+              )}
             </View>
           ) : null}
         </Card>
@@ -458,4 +822,37 @@ const styles = StyleSheet.create({
   },
   segmentLabel: {fontSize: 13, fontWeight: '500'},
   segmentLabelActive: {fontWeight: '700'},
+  switchRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 12,
+    minHeight: 44,
+  },
+  switchLabel: {flex: 1, fontSize: 15, fontWeight: '600'},
+  weekdayRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 6,
+  },
+  weekdayChip: {
+    minWidth: 40,
+    paddingHorizontal: 8,
+    paddingVertical: 8,
+    borderRadius: 10,
+    borderWidth: 1,
+    alignItems: 'center',
+  },
+  weekdayChipLabel: {fontSize: 12, fontWeight: '600'},
+  timeButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    minHeight: 44,
+    borderRadius: 12,
+    borderWidth: 1,
+    paddingHorizontal: 14,
+  },
+  timeButtonText: {fontSize: 18, fontWeight: '700', letterSpacing: 0.5},
+  timeActions: {flexDirection: 'row', gap: 8, marginTop: 8},
 });

@@ -39,4 +39,5 @@ export const STORAGE_KEYS = {
   portfolioSortBy: 'portfolio_sort_by',
   portfolioSortOrder: 'portfolio_sort_order',
   lastValuationDate: 'last_valuation_date',
+  valuationReminderPrefs: 'valuation_reminder_prefs',
 } as const;
