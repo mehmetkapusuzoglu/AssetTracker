@@ -1,4 +1,4 @@
-import {Platform} from 'react-native';
+import {AppState, Platform, type AppStateStatus} from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import notifee, {
   AndroidImportance,
@@ -35,12 +35,24 @@ export type ValuationReminderPrefs = {
 };
 
 export const DEFAULT_VALUATION_REMINDER_PREFS: ValuationReminderPrefs = {
-  enabled: true,
+  enabled: false,
   hour: 10,
   minute: 0,
   frequency: 'daily',
   weekday: 1,
 };
+
+/** Serialize schedule calls so overlapping init/hydrate/settings don't cancel each other. */
+let scheduleChain: Promise<unknown> = Promise.resolve();
+
+function enqueueSchedule<T>(run: () => Promise<T>): Promise<T> {
+  const next = scheduleChain.then(run, run);
+  scheduleChain = next.then(
+    () => undefined,
+    () => undefined,
+  );
+  return next;
+}
 
 function clampHour(value: number): number {
   if (!Number.isFinite(value)) return DEFAULT_VALUATION_REMINDER_PREFS.hour;
@@ -137,7 +149,7 @@ export async function setValuationReminderPrefs(
       return disabled;
     }
 
-    const {allowed} = await ensurePermissions();
+    const {allowed} = await ensurePermissions({request: true});
     if (!allowed) {
       const disabled = {...merged, enabled: false};
       await AsyncStorage.setItem(
@@ -154,7 +166,13 @@ export async function setValuationReminderPrefs(
     STORAGE_KEYS.valuationReminderPrefs,
     JSON.stringify(merged),
   );
-  await scheduleNextValuationReminder(merged);
+  const scheduled = await scheduleNextValuationReminder(merged);
+  if (merged.enabled && !scheduled) {
+    // Prefer leaving prefs on so a later auth/foreground pass can arm the trigger.
+    console.warn(
+      '[valuation-reminder] prefs saved but OS trigger was not created',
+    );
+  }
   await syncReminderPrefsToServer(merged);
   return merged;
 }
@@ -279,7 +297,9 @@ export async function syncValuationReminderFromProfile(
   if (!isSameCalendarDay(lastPriceRefreshAt)) return;
   const stored = await AsyncStorage.getItem(STORAGE_KEYS.lastValuationDate);
   if (stored === localDateKey()) {
+    // Keep tomorrow (or next weekly slot) armed after canceling today's trigger.
     await cancelReminderNotifications();
+    await scheduleNextValuationReminder();
     return;
   }
   await markValuationDoneToday();
@@ -363,15 +383,19 @@ async function ensureChannel(): Promise<void> {
   await notifee.createChannel({
     id: CHANNEL_ID,
     name: 'Portföy hatırlatmaları',
-    importance: AndroidImportance.DEFAULT,
+    importance: AndroidImportance.HIGH,
   });
 }
 
-async function ensurePermissions(): Promise<{
+async function ensurePermissions(options?: {
+  request?: boolean;
+}): Promise<{
   allowed: boolean;
   useExactAlarm: boolean;
 }> {
-  const settings = await notifee.requestPermission();
+  const settings = options?.request
+    ? await notifee.requestPermission()
+    : await notifee.getNotificationSettings();
   if (settings.authorizationStatus < 1) {
     return {allowed: false, useExactAlarm: false};
   }
@@ -387,44 +411,55 @@ async function ensurePermissions(): Promise<{
   return {allowed: true, useExactAlarm: false};
 }
 
-export async function scheduleNextValuationReminder(
+async function scheduleNextValuationReminderInternal(
   prefsOverride?: ValuationReminderPrefs,
-): Promise<void> {
+): Promise<boolean> {
   try {
     const prefs = prefsOverride ?? (await getValuationReminderPrefs());
-    await cancelReminderNotifications();
 
     if (!prefs.enabled) {
-      return;
+      await cancelReminderNotifications();
+      return true;
     }
 
     const eligible = await fetchReminderEligibility();
     if (!eligible) {
-      const disabled = {...prefs, enabled: false};
-      await AsyncStorage.setItem(
-        STORAGE_KEYS.valuationReminderPrefs,
-        JSON.stringify(disabled),
+      // Do not wipe OS triggers or force-disable prefs here: init can race auth
+      // and a transient API miss would leave reminders permanently off.
+      console.warn(
+        '[valuation-reminder] skip schedule: not eligible (auth/plan)',
       );
-      await syncReminderPrefsToServer(disabled);
-      return;
+      return false;
     }
 
-    const {allowed, useExactAlarm} = await ensurePermissions();
+    // When already enabled, only check status — don't re-prompt on every schedule.
+    const {allowed, useExactAlarm} = await ensurePermissions({request: false});
     if (!allowed) {
-      return;
+      console.warn(
+        '[valuation-reminder] skip schedule: notification permission denied',
+      );
+      return false;
     }
     await ensureChannel();
 
     const valuedToday = await hasValuedToday();
     const fireAt = nextReminderFireAt(prefs, {valuedToday});
+    // Notifee rejects timestamps that are not strictly in the future.
+    const timestamp = Math.max(fireAt.getTime(), Date.now() + 2_000);
     const copy = await reminderCopy(prefs);
+
+    // Cancel only once we are ready to replace with a valid trigger.
+    await cancelReminderNotifications();
 
     const trigger: TimestampTrigger = {
       type: TriggerType.TIMESTAMP,
-      timestamp: fireAt.getTime(),
+      timestamp,
       // Reschedule on deliver so daily/weekly + “already valued” stay accurate.
       repeatFrequency: RepeatFrequency.NONE,
-      ...(useExactAlarm ? {alarmManager: {allowWhileIdle: true}} : {}),
+      // Prefer AlarmManager on Android; exact when permitted, otherwise inexact idle.
+      ...(Platform.OS === 'android'
+        ? {alarmManager: {allowWhileIdle: true}}
+        : {}),
     };
 
     await notifee.createTriggerNotification(
@@ -436,6 +471,7 @@ export async function scheduleNextValuationReminder(
         android: {
           channelId: CHANNEL_ID,
           pressAction: {id: 'default'},
+          importance: AndroidImportance.HIGH,
         },
         ios: {
           sound: 'default',
@@ -443,9 +479,26 @@ export async function scheduleNextValuationReminder(
       },
       trigger,
     );
+
+    if (__DEV__) {
+      console.log('[valuation-reminder] scheduled', new Date(timestamp).toISOString(), {
+        valuedToday,
+        useExactAlarm,
+        hour: prefs.hour,
+        minute: prefs.minute,
+      });
+    }
+    return true;
   } catch (e) {
     console.warn('[valuation-reminder] schedule failed', e);
+    return false;
   }
+}
+
+export async function scheduleNextValuationReminder(
+  prefsOverride?: ValuationReminderPrefs,
+): Promise<boolean> {
+  return enqueueSchedule(() => scheduleNextValuationReminderInternal(prefsOverride));
 }
 
 function handleNotificationOpen(data?: Record<string, string>): void {
@@ -614,7 +667,18 @@ export async function initValuationReminders(): Promise<() => void> {
     void onReminderEvent(event);
   });
 
-  return unsubscribe;
+  const onAppState = (state: AppStateStatus) => {
+    if (state === 'active') {
+      void scheduleNextValuationReminder();
+      void flushPendingValuationNotification();
+    }
+  };
+  const appSub = AppState.addEventListener('change', onAppState);
+
+  return () => {
+    unsubscribe();
+    appSub.remove();
+  };
 }
 
 export function registerValuationReminderBackgroundHandler(): void {

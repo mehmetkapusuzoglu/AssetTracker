@@ -10,12 +10,12 @@ type Props = {
   icon: string;
   title: string;
   description: string;
-  actionLabel: string;
-  onAction: () => void;
+  actionLabel?: string;
+  onAction?: () => void;
   tone?: Tone;
 };
 
-/** Designed empty / limit / guest callout: short copy + one CTA. */
+/** Designed empty / limit / guest callout: short copy + optional CTA. */
 export function StateCallout({
   icon,
   title,
@@ -58,13 +58,15 @@ export function StateCallout({
         <Text style={[quietLabel, styles.body, {color: colors.textSecondary}]}>
           {description}
         </Text>
-        <Pressable
-          onPress={onAction}
-          accessibilityRole="button"
-          accessibilityLabel={actionLabel}
-          style={[styles.cta, {backgroundColor: colors.primary}]}>
-          <Text style={styles.ctaLabel}>{actionLabel}</Text>
-        </Pressable>
+        {actionLabel && onAction ? (
+          <Pressable
+            onPress={onAction}
+            accessibilityRole="button"
+            accessibilityLabel={actionLabel}
+            style={[styles.cta, {backgroundColor: colors.primary}]}>
+            <Text style={styles.ctaLabel}>{actionLabel}</Text>
+          </Pressable>
+        ) : null}
       </View>
     </View>
   );

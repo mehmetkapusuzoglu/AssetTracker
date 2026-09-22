@@ -149,7 +149,12 @@ export function SettingsScreen() {
         const next = await setValuationReminderPrefs(partial);
         setReminderPrefs(next);
         if (partial.enabled === true && !next.enabled) {
-          showToast(t('settings.remindersPermissionDenied'), 'error');
+          showToast(
+            canUseReminders
+              ? t('settings.remindersPermissionDenied')
+              : t('settings.remindersPremiumOnly'),
+            'error',
+          );
           return;
         }
         showToast(t('settings.remindersSaved'), 'success');
@@ -405,7 +410,7 @@ export function SettingsScreen() {
                   </Text>
                   <Button
                     label={t('settings.remindersPremiumCta')}
-                    onPress={() => navigation.navigate('Plans')}
+                    onPress={() => setContactOpen(true)}
                   />
                 </>
               ) : (
@@ -665,17 +670,9 @@ export function SettingsScreen() {
 
         <View style={styles.actionRow}>
           <Button
-            icon="award"
-            label={t('nav.plans')}
-            variant="secondary"
-            style={styles.actionHalf}
-            onPress={() => navigation.navigate('Plans')}
-          />
-          <Button
             icon="mail"
             label={t('nav.contact')}
             variant="secondary"
-            style={styles.actionHalf}
             onPress={() => setContactOpen(true)}
           />
         </View>
@@ -746,17 +743,7 @@ export function SettingsScreen() {
 const styles = StyleSheet.create({
   content: {padding: 20, paddingBottom: 40, gap: 12},
   actionRow: {
-    flexDirection: 'row',
-    alignItems: 'stretch',
-    gap: 10,
     width: '100%',
-  },
-  actionHalf: {
-    flexGrow: 1,
-    flexShrink: 1,
-    flexBasis: 0,
-    minWidth: 0,
-    paddingHorizontal: 10,
   },
   adminRow: {
     flexDirection: 'row',

@@ -16,7 +16,6 @@ export type MainTabParamList = {
 export type RootStackParamList = {
   MainTabs: NavigatorScreenParams<MainTabParamList>;
   Auth: NavigatorScreenParams<AuthStackParamList>;
-  Plans: undefined;
   ActivityHistory: undefined;
   AdminUsers: undefined;
   AdminAppOpens: undefined;

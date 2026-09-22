@@ -37,15 +37,24 @@ function NavigationRoot() {
   };
 
   useEffect(() => {
+    if (authLoading) return;
     let unsubscribe: (() => void) | undefined;
+    let cancelled = false;
     initValuationReminders()
       .then(fn => {
+        if (cancelled) {
+          fn();
+          return;
+        }
         unsubscribe = fn;
         openPortfolioIfReady();
       })
       .catch(err => console.warn('[valuation-reminder] init failed', err));
-    return () => unsubscribe?.();
-  }, []);
+    return () => {
+      cancelled = true;
+      unsubscribe?.();
+    };
+  }, [authLoading]);
 
   const handleSplashFinish = useCallback(() => setAnimDone(true), []);
 

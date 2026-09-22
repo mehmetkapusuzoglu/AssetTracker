@@ -344,7 +344,7 @@ export const translations: Record<Language, Dict> = {
       'Notification permission is required to enable reminders.',
     'settings.remindersPremiumOnly':
       'Scheduled portfolio valuation reminders are available on Premium (and for Admin).',
-    'settings.remindersPremiumCta': 'View Premium plans',
+    'settings.remindersPremiumCta': 'Contact us',
     'settings.remindersOff': 'Off',
     'settings.remindersTimeConfirm': 'Set time',
     'settings.weekday.0': 'Sun',
@@ -745,7 +745,7 @@ export const translations: Record<Language, Dict> = {
       'Hatırlatmaları açmak için bildirim izni gerekli.',
     'settings.remindersPremiumOnly':
       'Zamanlanmış portföy değerleme hatırlatmaları Premium (ve Admin) için geçerlidir.',
-    'settings.remindersPremiumCta': 'Premium planlara bak',
+    'settings.remindersPremiumCta': 'Bize ulaşın',
     'settings.remindersOff': 'Kapalı',
     'settings.remindersTimeConfirm': 'Saati ayarla',
     'settings.weekday.0': 'Paz',

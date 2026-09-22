@@ -416,11 +416,11 @@ export function PortfolioScreen() {
           icon="alert-circle"
           title={t('portfolio.stateLimitTitle')}
           description={t('portfolio.stateLimitBody')}
-          actionLabel={user ? t('nav.plans') : t('auth.login')}
-          onAction={() =>
+          actionLabel={user ? undefined : t('auth.login')}
+          onAction={
             user
-              ? navigation.navigate('Plans')
-              : navigation.navigate('Auth', {screen: 'Login'})
+              ? undefined
+              : () => navigation.navigate('Auth', {screen: 'Login'})
           }
           tone="warning"
         />
@@ -429,8 +429,6 @@ export function PortfolioScreen() {
           icon="clock"
           title={t('portfolio.statePendingTitle')}
           description={t('portfolio.statePendingBody')}
-          actionLabel={t('nav.plans')}
-          onAction={() => navigation.navigate('Plans')}
           tone="warning"
         />
       ) : !user ? (

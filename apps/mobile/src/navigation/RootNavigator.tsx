@@ -7,7 +7,6 @@ import {PortfolioScreen} from '@/screens/PortfolioScreen';
 import {AnalyticsScreen} from '@/screens/AnalyticsScreen';
 import {TransactionsScreen} from '@/screens/TransactionsScreen';
 import {SettingsScreen} from '@/screens/SettingsScreen';
-import {PlansScreen} from '@/screens/PlansScreen';
 import {LoginScreen} from '@/screens/LoginScreen';
 import {RegisterScreen} from '@/screens/RegisterScreen';
 import {ActivityHistoryScreen} from '@/screens/ActivityHistoryScreen';
@@ -96,11 +95,6 @@ export function RootNavigator() {
         name="Auth"
         component={AuthNavigator}
         options={{presentation: authPresentation}}
-      />
-      <RootStack.Screen
-        name="Plans"
-        component={PlansScreen}
-        options={{presentation: cardPresentation, animation: 'slide_from_right'}}
       />
       <RootStack.Screen
         name="ActivityHistory"
